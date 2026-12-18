@@ -66,23 +66,18 @@ models/
 
 ---
 
-## 2. Key Architectural Features
+## 2. Architectural features
 
-### A. Three-Tiered Perception Strategy
-1. **Tier 1 (Cloud Foundation - Gemini 2.5 Flash):**
-   - **Characteristics:** Sub-second latency (~0.74s), 1M token context, native multimodal video & audio processing.
-   - **Use Case:** High-confidence forensic verification, cross-modal acoustic escalations, long-horizon scene summaries.
-2. **Tier 2 (On-Premises Enterprise - Qwen 2.5-VL 7B):**
-   - **Characteristics:** 7.61B parameters, dynamic NaViT vision resolution, zero data egress.
-   - **Use Case:** Sensitive surveillance facilities (banking, healthcare, air-gapped installations) requiring private GPU clusters.
-3. **Tier 3 (Edge Embedded - Moondream2 1.86B):**
-   - **Characteristics:** 1.86B parameters, ~1.14 GB INT4 footprint, runs on Intel Core i5 / Apple Silicon / Raspberry Pi 5.
-   - **Use Case:** Smart CCTV cameras, field surveillance nodes, and battery-powered surveillance drones.
+### Three-tiered perception strategy
+1. Tier 1 (Cloud foundation, Gemini 2.5 Flash): sub-second latency (~0.74s), 1M token context, and native multimodal video and audio processing. Suited for forensic verification, cross-modal acoustic escalations, and long-horizon scene summaries.
+2. Tier 2 (On-premises enterprise, Qwen 2.5-VL 7B): 7.61B parameters, dynamic NaViT vision resolution, and zero data egress. Suited for facilities such as healthcare or banking that require private GPU clusters.
+3. Tier 3 (Edge embedded, Moondream2 1.86B): 1.86B parameters, ~1.14 GB INT4 footprint, running on Intel Core i5, Apple Silicon, or Raspberry Pi 5. Suited for smart CCTV cameras, field nodes, and battery-powered platforms.
 
-### B. Decoupled Adapter Pattern
-The `models/adapters/` directory demonstrates software decoupling:
-- The streaming pipeline does not hardcode provider SDKs.
-- All models adhere to the `BaseModelAdapter` abstract contract, guaranteeing consistent `PerceptionResult` outputs (confidence, detected objects, latency, token consumption).
+### Decoupled adapter pattern (reference)
+The `models/adapters/` directory demonstrates decoupling the streaming pipeline from individual VLM SDKs using `BaseModelAdapter` and `PerceptionResult`:
+- `GeminiAdapter`, `QwenVLAdapter`, and `MoondreamAdapter` are showcase stubs that return static sample `PerceptionResult` objects.
+- Live pipeline execution in `vigil/pipeline.py` uses `vigil/providers.py` (`MockProvider`, `OllamaProvider`, `GeminiProvider`).
+- `models/llms/llama3.2_vision_11b/` is included in the model cards and configs above, though it is not yet registered in `models/configs/models_registry.yaml`.
 
-### C. Zero-Download Compliance
-This showcase demonstrates real-world production configurations (Hugging Face configurations, tokenizers, quantization parameters, API schemas, and adapter code) **without downloading 30+ GB of binary weights files**, keeping the repository fast, lean, and easily inspectable.
+### Zero-download setup
+This directory includes Hugging Face configurations, tokenizers, quantization parameters, API schemas, and adapter stubs without storing 30+ GB of binary weight files in git.

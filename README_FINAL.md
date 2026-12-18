@@ -5,13 +5,13 @@
 
 ---
 
-## Section 1 — What it does
+## Section 1: What it does
 
-VIGIL is an intelligent streaming perception system that allows cloud-based multimodal AI models to continuously monitor live video and audio feeds without incurring exorbitant API billing costs or overwhelming system memory. By implementing zero-GPU structural similarity visual filtering alongside acoustic speech detection, the pipeline drops redundant sensory inputs and only forwards meaningful changes to the language model. When unexpected loud noises or speech occur, an cross-modal escalation mechanism dynamically increases visual attention so the system never misses critical real-world security or operational events.
+VIGIL is a streaming perception system that lets multimodal AI models monitor continuous video and audio feeds without unbounded API billing or growing memory usage. By running structural similarity visual filtering and acoustic speech detection locally, the pipeline drops redundant sensory inputs and forwards only changed moments and speech to the language model. When loud speech occurs and escalation is enabled, a cross-modal escalation rule temporarily relaxes the visual threshold so the system captures more frames around acoustic events.
 
 ---
 
-## Section 2 — Architecture
+## Section 2: Architecture
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
@@ -78,39 +78,39 @@ VIGIL is an intelligent streaming perception system that allows cloud-based mult
 ```
 
 ### Component Breakdown
-- **INPUT SOURCE ([source.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/source.py)):** Ingests live streams from YouTube Live, RTSP feeds, webcams, or local video files with automatic yt-dlp URL resolution and manifest reconnection.
-- **CAPTURE ([source.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/source.py)):** Decouples media intake into an OpenCV frame capture worker and a separate ffmpeg PCM audio reader synchronized against a unified monotonic clock.
-- **VIDEO GATE ([gate.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/gate.py)):** Calculates zero-GPU structural similarity (SSIM) between successive 128×128 grayscale thumbnails to drop 70–90% of redundant frames without neural overhead.
-- **AUDIO GATE ([gate.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/gate.py)):** Evaluates 16kHz audio chunks with WebRTC Voice Activity Detection (VAD) to filter background silence and retain voiced frames.
-- **ESCALATOR ([chunker.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/chunker.py)):** Monitors audio RMS energy and automatically relaxes the visual SSIM threshold τ for 30 seconds upon detecting loud acoustic triggers.
-- **CHUNKER ([chunker.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/chunker.py)):** Bundles up to 3 kept visual frames and contemporaneous speech into fixed-window perception chunks for model dispatch.
-- **BOUNDED QUEUE ([pipeline.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/pipeline.py)):** Enforces an asyncio queue with maxsize 10 that exerts backpressure to stall capture when downstream workers fall behind.
-- **WORKER POOL ([pipeline.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/pipeline.py)):** Coordinates 3 concurrent asynchronous workers governed by a sliding-window rate limiter with exponential backoff retries.
-- **MEMORY ([memory.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/memory.py)):** Retains an immutable attention anchor, recursive summary compaction every 10 evictions, and a sliding window of the last 5 descriptions.
-- **PROVIDER ([providers.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/vigil/providers.py)):** Implements an abstracted black-box inference interface supporting local Mock, Ollama, and Google Gemini API backends.
-- **DASHBOARD ([server.py](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/server.py), [static/index.html](file:///c:/Users/HP/OneDrive/Desktop/VIGIL/VIGIL-project/vigil/static/index.html)):** Serves a FastAPI WebSocket backend streaming real-time frame telemetry, perception logs, and an interactive feed interface.
+- **INPUT SOURCE ([source.py](vigil/source.py)):** Ingests live streams from YouTube Live, RTSP feeds, webcams, or local video files with automatic `yt-dlp` URL resolution and manifest reconnection.
+- **CAPTURE ([source.py](vigil/source.py)):** Decouples media intake into an OpenCV frame capture worker and a separate `ffmpeg` PCM audio reader synchronized against a unified monotonic clock.
+- **VIDEO GATE ([gate.py](vigil/gate.py)):** Calculates zero-GPU structural similarity (SSIM) between successive 128x128 grayscale thumbnails (with adaptive thresholding enabled by default) to drop 70-90% of redundant frames without neural overhead.
+- **AUDIO GATE ([gate.py](vigil/gate.py)):** Evaluates 16 kHz audio chunks with WebRTC Voice Activity Detection (VAD) to filter background silence and retain voiced frames.
+- **ESCALATOR ([chunker.py](vigil/chunker.py)):** Monitors audio RMS energy and relaxes the visual SSIM threshold `tau` for 30 seconds upon detecting loud acoustic triggers.
+- **CHUNKER ([chunker.py](vigil/chunker.py)):** Bundles up to 3 kept visual frames and contemporaneous speech into fixed-window perception chunks for model dispatch.
+- **BOUNDED QUEUE ([pipeline.py](vigil/pipeline.py)):** Enforces an `asyncio.Queue` with `maxsize=10` that exerts backpressure to stall capture when downstream workers fall behind.
+- **WORKER POOL ([pipeline.py](vigil/pipeline.py)):** Coordinates 3 concurrent asynchronous workers governed by a sliding-window rate limiter with exponential backoff retries.
+- **MEMORY ([memory.py](vigil/memory.py)):** Retains an immutable attention anchor, recursive summary compaction every 10 evictions, and a sliding window of the last 5 descriptions.
+- **PROVIDER ([providers.py](vigil/providers.py)):** Implements an abstracted black-box inference interface supporting local Mock, Ollama, and Google Gemini API backends.
+- **DASHBOARD ([server.py](server.py), [static/index.html](static/index.html)):** Serves a FastAPI WebSocket backend streaming real-time frame telemetry, MJPEG video (`/api/feed`), file upload (`/api/upload`), and an interactive timeline UI.
 
 ---
 
-## Section 3 — The three objectives
+## Section 3: The three objectives
 
 | Objective | What it does in plain language | Mechanism | Measured result |
 | :--- | :--- | :--- | :--- |
-| **O1 — Flat cost** | Prevents token usage and prompt size from exploding on infinite continuous video feeds. | SSIM gate + bounded memory | Token reduction vs baseline: 78.0% · Prompt flatness ratio: 1.318 |
-| **O2 — Stability** | Prevents memory overflows, runaway queuing, and API rate-limit crashes under real-time network streaming. | Bounded queue + backpressure | Max queue depth: 0 · 429 faults: 0 · Backpressure events: 0 |
-| **O3 — Cross-modal** | Employs audio anomalies to trigger higher visual frame rates before pixels themselves are encoded. | Audio RMS triggers visual τ | Recall gain on audio events: +0.0 pp · Concentration ratio: 0.40 |
+| **O1: Flat cost** | Prevents token usage and prompt size from exploding on continuous video feeds. | SSIM gate + bounded memory | Token reduction vs baseline: 78.0% · Prompt flatness ratio: 1.318 |
+| **O2: Stability** | Prevents memory overflows, runaway queuing, and API rate-limit crashes under real-time streaming. | Bounded queue + backpressure | Max queue depth: 0 · 429 faults: 0 · Backpressure events: 0 |
+| **O3: Cross-modal** | Uses audio anomalies to trigger higher visual frame rates before pixels are encoded. | Audio RMS triggers visual τ | Recall gain on audio events: +0.0 pp · Concentration ratio: 0.40 |
 
 ---
 
-## Section 4 — Research gap filled
+## Section 4: Research gap filled
 
-- Every published streaming method requires white-box model access (names StreamMind, StreamMem, STC, CoRDS). VIGIL works from outside any HTTP API.
-- Every published gate runs a neural encoder on every frame, requiring a GPU per stream. VIGIL’s gate is SSIM + VAD — zero neural compute, runs on a Raspberry Pi.
-- No published work uses audio to govern the visual sampling rate upstream of the encoder. VIGIL’s cross-modal escalation rule does exactly this.
+- Published streaming methods such as StreamMind, StreamMem, STC, and CoRDS require white-box model access. VIGIL works from outside any HTTP API.
+- Existing streaming gates run a neural encoder on every frame, requiring a GPU per stream. VIGIL's gate uses SSIM and VAD, requiring no neural compute and running on a Raspberry Pi.
+- Existing audio-visual methods fuse modalities after encoding both streams. VIGIL uses the cheap audio stream to govern visual sampling upstream of the encoder.
 
 ---
 
-## Section 5 — Results summary
+## Section 5: Results summary
 
 ### 5.1 Cost reduction
 | Run | Retention % | Total Tokens | Tokens / Hour | Cost (USD) | Cost (INR) | Reduction vs A |
@@ -153,7 +153,7 @@ Empirical threshold sweep shows the knee of the recall-cost curve sits at τ=0.9
 
 ---
 
-## Section 6 — Benchmark environment
+## Section 6: Benchmark environment
 
 - **Provider & Model:** mock (`mock-v1`)
 - **Compute Hardware:** CPU: Intel64 Family 6 Model 154 Stepping 3, GenuineIntel | RAM: 15.7 GB | GPU: NVIDIA GeForce RTX 3050 Laptop GPU
@@ -164,44 +164,55 @@ Empirical threshold sweep shows the knee of the recall-cost curve sits at τ=0.9
 
 ---
 
-## Section 7 — Project structure
+## Section 7: Project structure
 
 ```text
 vigil/
 ├── vigil/
 │   ├── config.py         all tunable parameters
 │   ├── source.py         capture, reconnect, audio subprocess
-│   ├── gate.py           SSIM video gate + WebRTC VAD audio gate
+│   ├── gate.py           SSIM video gate (with adaptive tau) + WebRTC VAD audio gate
 │   ├── chunker.py        bundling + cross-modal escalation
 │   ├── memory.py         bounded rolling memory + append-only baseline
 │   ├── providers.py      mock / ollama / gemini — one interface
 │   ├── pipeline.py       queue, workers, backpressure — all concurrency
 │   └── metrics.py        CSV logging, rate limiter, run manifest
-├── server.py             FastAPI + WebSocket dashboard
-├── static/index.html     live timeline UI
+├── models/               reference VLM tier configs, model cards, and showcase adapter stubs
+├── server.py             FastAPI + WebSocket dashboard + MJPEG feed + upload
+├── static/index.html     live timeline UI + rolling SSIM chart
 ├── experiments/
 │   ├── run_experiment.py four conditions + tau sweep
-│   └── analyze.py        three paper figures + results table
-├── tests/test_vigil.py   24 offline tests, no API key needed
+│   └── analyze.py        paper figures + results table
+├── tests/
+│   ├── test_vigil.py     24 offline unit tests
+│   └── test_events.py    2 event observability tests
+├── verify.py             16-check offline acceptance harness
 ├── benchmark.py          full measurement suite → report/
-├── generate_readme.py    this script
+├── generate_readme.py    report-to-markdown generator
+├── generate_figures.py   figure regeneration script
+├── pricing.json          token pricing table (USD + INR conversion)
+├── Dockerfile            container build (Python 3.11 + ffmpeg + build tools)
+├── render.yaml           Render Docker service config
+├── netlify.toml          Netlify static frontend config
 ├── requirements.txt
-├── .env.example
 ├── Makefile
 ├── QUICKSTART.md
-└── ROADMAP.md
+├── ROADMAP.md
+└── PROJECT_STATUS.md
 ```
 
 ---
 
-## Section 8 — Setup and usage
+## Section 8: Setup and usage
 
 ```bash
 # install
 pip install -r requirements.txt   # needs ffmpeg on PATH
 
 # verify everything works (no API key, no network)
-python tests/test_vigil.py        # expect: 24 passed, 0 failed
+python tests/test_vigil.py        # 24 unit tests
+python tests/test_events.py       # 2 event observability tests
+python verify.py --quick          # 16 acceptance checks
 
 # dashboard
 uvicorn server:app --port 8000    # open http://localhost:8000
@@ -216,26 +227,26 @@ python experiments/run_experiment.py --input <footage> --sweep
 python experiments/analyze.py --log-dir logs --annotations annotations.csv
 
 # full benchmark report
-python benchmark.py --input <footage> --annotations annotations.csv                     --provider gemini --out report/
+python benchmark.py --input <footage> --annotations annotations.csv --provider gemini --out report/
 
 # regenerate this README from the report
 python generate_readme.py
 ```
 
-Providers: set `VIGIL_PROVIDER=mock` (no key, fake output), `ollama` (local, free, real output), `gemini` (real cost, citable numbers). Copy `.env.example` to `.env`.
+Providers: set `VIGIL_PROVIDER=mock` (no key, OpenCV motion summary or canned output), `ollama` (local, free, real VLM output), or `gemini` (real cost, citable numbers, requires `GEMINI_API_KEY`).
 
 ---
 
-## Section 9 — Limitations (required, do not skip)
+## Section 9: Limitations
 
-- SSIM reacts to lighting changes and camera autofocus as real events — this is a known failure mode and quantified in the threshold sweep as false positive rate.
-- Single scene type tested; results may not generalise to dynamic scenes with many simultaneous actors.
-- Token counts from mock provider are estimated, not billed. Only Gemini numbers are citable.
-- Semantic recall scoring uses the same model as the pipeline — judge and defendant are the same system.
+- SSIM reacts to lighting changes and camera autofocus as real events. This is a known failure mode and is quantified in the threshold sweep as false positive rate.
+- Only a single scene type was tested; results may not generalize to dynamic scenes with many simultaneous actors.
+- Token counts from the mock provider are estimated rather than billed. Only Gemini numbers are citable for real API cost.
+- If semantic recall scoring uses the same model as the pipeline, the judge and the evaluated model are the same system.
 
 ---
 
-## Section 10 — Citation block
+## Section 10: Citation block
 
 ```bibtex
 @misc{vigil2026,
@@ -249,7 +260,7 @@ Providers: set `VIGIL_PROVIDER=mock` (no key, fake output), `ollama` (local, fre
 
 ---
 
-## Section 11 — References
+## Section 11: References
 
 [1] R. Qian et al., "Dispider: Enabling Video LLMs with Active Real-Time Interaction via Disentangled Perception, Decision, and Reaction," CVPR 2025.
 [2] H. Zhang et al., "Flash-VStream: Efficient Real-Time Understanding for Long Video Streams," ICCV 2025.

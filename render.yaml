@@ -3,11 +3,20 @@ services:
     name: vigil-perception
     env: docker
     dockerfilePath: Dockerfile
-    plan: free
-    healthCheckPath: /api/status
+    plan: starter
+    healthCheckPath: /healthz
     envVars:
       - key: VIGIL_LOG_LEVEL
         value: INFO
       - key: VIGIL_PROVIDER
-        value: mock
-
+        value: gemini
+      - key: VIGIL_ALLOW_MOCK
+        value: "false"
+      - key: VIGIL_ALLOW_WEBCAM
+        value: "false"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VIGIL_API_TOKEN
+        sync: false
+      - key: VIGIL_CORS_ORIGINS
+        sync: false

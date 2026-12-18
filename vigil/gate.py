@@ -51,7 +51,7 @@ class GateStats:
     audio_frames_seen: int = 0
     audio_frames_kept: int = 0
     escalations: int = 0
-    ssim_scores: list = field(default_factory=list)
+    ssim_scores: deque = field(default_factory=lambda: deque(maxlen=3600))
 
     @property
     def frame_retention(self) -> float:
@@ -90,13 +90,16 @@ class VideoGate:
         self.tau = cfg.ssim_tau
         self._base_tau = cfg.ssim_tau
         self._last_kept: np.ndarray | None = None
+        self._tau_override: float | None = None
         self._history: deque[float] = deque(maxlen=getattr(cfg, "adaptive_window", 30))
         self._adaptive_active = getattr(cfg, "adaptive_tau", True)
 
     def set_tau(self, tau: float) -> None:
-        self.tau = float(tau)
+        self._tau_override = float(tau)
+        self.tau = self._tau_override
 
     def reset_tau(self) -> None:
+        self._tau_override = None
         if self._adaptive_active and len(self._history) >= 5:
             self._update_adaptive_tau()
         else:
@@ -144,8 +147,8 @@ class VideoGate:
         self.stats.ssim_scores.append(score)
         self._history.append(score)
 
-        # Adaptively update tau if enabled (unless an external escalation hold is actively overriding it)
-        if self._adaptive_active:
+        # Adaptively update tau if enabled unless an escalation hold overrides it.
+        if self._adaptive_active and self._tau_override is None:
             self._update_adaptive_tau()
 
         keep = score < self.tau

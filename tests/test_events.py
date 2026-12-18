@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from vigil.config import Config
 from vigil.pipeline import Pipeline
+from vigil.source import AudioItem
 
 
 def test_all_pipeline_events_observable():
@@ -47,16 +49,22 @@ def test_all_pipeline_events_observable():
 
     asyncio.run(pipe.run_until_complete(max_seconds=8))
 
-    # 1. Assert at least one of each required event type appears
+    # 1. Assert at least one of each required event type appears.
+    # Audio events from demo_clip.avi require both ffmpeg (for audio extraction)
+    # and webrtcvad (otherwise AudioGate passes every frame as speech).
     required_events = [
         "gate_drop_run",
         "frame_kept",
-        "audio_speech",
-        "audio_silence",
         "chunk_queued",
         "memory_compacted",
         "rate_limit_wait",
     ]
+    if shutil.which("ffmpeg"):
+        try:
+            import webrtcvad  # noqa: F401
+            required_events.extend(["audio_speech", "audio_silence"])
+        except ImportError:
+            pass
     for req in required_events:
         matches = [e for e in events if e.get("type") == req]
         assert len(matches) > 0, f"Expected at least one '{req}' event, got none."
@@ -127,6 +135,55 @@ def test_verbose_events_flag():
     verbose_types = {"frame", "gate_drop_run", "frame_kept", "chunk_queued", "rate_limit_wait"}
     emitted_types = {e.get("type") for e in events}
     assert not (verbose_types & emitted_types), f"Verbose events emitted when flag is False: {verbose_types & emitted_types}"
+
+
+def test_audio_events_observable_with_synthetic_audio():
+    """Verify audio_speech and audio_silence events are emitted without needing ffmpeg."""
+    class _AlternatingVad:
+        def __init__(self):
+            self.calls = 0
+
+        def is_speech(self, pcm, sr):
+            self.calls += 1
+            return self.calls <= 3
+
+    cfg = Config()
+    cfg.provider = "mock"
+    cfg.emit_verbose_events = True
+    pipe = Pipeline("0", cfg, with_audio=False)
+    pipe.audio_gate._vad = _AlternatingVad()
+
+    events: list[dict] = []
+    pipe.subscribe(events.append)
+
+    pcm_samples = int(cfg.audio_sample_rate * cfg.vad_frame_ms / 1000)
+    loud_pcm = b"\x00\x20" * pcm_samples
+    quiet_pcm = b"\x00\x00" * pcm_samples
+
+    async def run_feeder_briefly():
+        import time
+        pipe._running = True
+        pipe.source._t0 = time.monotonic()
+        for i in range(3):
+            pipe.source.audio_q.put_nowait(AudioItem(t=i * 0.03, pcm=loud_pcm))
+        for i in range(3, 6):
+            pipe.source.audio_q.put_nowait(AudioItem(t=i * 0.03, pcm=quiet_pcm))
+
+        feeder_task = asyncio.create_task(pipe._feeder())
+        await asyncio.sleep(0.15)
+        pipe._stopping = True
+        pipe.source.stop()
+        await feeder_task
+
+    asyncio.run(run_feeder_briefly())
+
+    speech_events = [e for e in events if e.get("type") == "audio_speech"]
+    silence_events = [e for e in events if e.get("type") == "audio_silence"]
+    assert len(speech_events) >= 1, f"Expected audio_speech event, got {events}"
+    assert len(silence_events) >= 1, f"Expected audio_silence event, got {events}"
+    assert speech_events[0]["cost"] == "free"
+    assert silence_events[0]["cost"] == "free"
+    assert silence_events[0]["frames_dropped"] == 3
 
 
 if __name__ == "__main__":

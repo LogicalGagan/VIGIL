@@ -369,51 +369,75 @@ class StreamSource:
     def _audio_loop(self) -> None:
         sr = self.cfg.audio_sample_rate
         bytes_per_chunk = int(sr * 2 * (self.cfg.vad_frame_ms / 1000.0))
-        cmd = [
-            self._ffmpeg_bin or "ffmpeg", "-nostdin", "-loglevel", "error",
-            "-i", self._resolved,
-            "-vn", "-f", "s16le", "-acodec", "pcm_s16le",
-            "-ar", str(sr), "-ac", "1", "-",
-        ]
-
-        try:
-            self._ff = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                bufsize=bytes_per_chunk * 4,
-            )
-        except FileNotFoundError:
-            log.warning("ffmpeg unavailable; no audio")
-            return
-
         audio_frame_idx = 0
         frame_dur_s = self.cfg.vad_frame_ms / 1000.0
+        audio_attempts = 0
+
         try:
-            while not self._stop.is_set():
-                # The pipe MUST be drained continuously or ffmpeg blocks.
-                buf = self._ff.stdout.read(bytes_per_chunk)
-                if not buf:
-                    if self.is_file:
-                        return
-                    time.sleep(0.2)
-                    if self._ff.poll() is not None:
-                        return
-                    continue
-                if len(buf) < bytes_per_chunk:
-                    buf = buf + b"\x00" * (bytes_per_chunk - len(buf))
-                if self.is_file:
-                    audio_frame_idx += 1
-                    t_item = audio_frame_idx * frame_dur_s
-                    target_wall = (self._t0
-                                   + t_item / max(self.cfg.replay_speed, 0.01))
-                    delay = target_wall - time.monotonic()
-                    if delay > 0:
-                        time.sleep(delay)
-                else:
-                    t_item = time.monotonic() - self._t0
-                item = AudioItem(t=t_item, pcm=buf)
+            while not self._stop.is_set() and not self.ended.is_set():
+                cmd = [
+                    self._ffmpeg_bin or "ffmpeg", "-nostdin", "-loglevel", "error",
+                    "-i", self._resolved,
+                    "-vn", "-f", "s16le", "-acodec", "pcm_s16le",
+                    "-ar", str(sr), "-ac", "1", "-",
+                ]
                 try:
-                    self.audio_q.put(item, timeout=0.5)
-                except queue.Full:
-                    pass
+                    self._ff = subprocess.Popen(
+                        cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        bufsize=bytes_per_chunk * 4,
+                    )
+                except FileNotFoundError:
+                    log.warning("ffmpeg unavailable; no audio")
+                    return
+
+                while not self._stop.is_set():
+                    # Drain stdout continuously so ffmpeg never blocks on a full pipe.
+                    buf = self._ff.stdout.read(bytes_per_chunk)
+                    if not buf:
+                        if self.is_file:
+                            return
+                        if self._ff.poll() is not None:
+                            break
+                        time.sleep(0.2)
+                        continue
+
+                    audio_attempts = 0
+                    if len(buf) < bytes_per_chunk:
+                        buf = buf + b"\x00" * (bytes_per_chunk - len(buf))
+                    if self.is_file:
+                        audio_frame_idx += 1
+                        t_item = audio_frame_idx * frame_dur_s
+                        target_wall = (self._t0
+                                       + t_item / max(self.cfg.replay_speed, 0.01))
+                        delay = target_wall - time.monotonic()
+                        if delay > 0:
+                            time.sleep(delay)
+                    else:
+                        t_item = time.monotonic() - self._t0
+                    item = AudioItem(t=t_item, pcm=buf)
+                    try:
+                        self.audio_q.put(item, timeout=0.5)
+                    except queue.Full:
+                        pass
+
+                if self._ff and self._ff.poll() is None:
+                    try:
+                        self._ff.terminate()
+                        self._ff.wait(timeout=2)
+                    except Exception:
+                        pass
+
+                if self.is_file or self._stop.is_set() or self.ended.is_set():
+                    return
+
+                audio_attempts += 1
+                if audio_attempts > self.cfg.reconnect_max_attempts:
+                    log.warning("audio loop giving up after %d reconnect attempts",
+                                audio_attempts)
+                    return
+                backoff = min(self.cfg.reconnect_backoff_s * audio_attempts, 15.0)
+                log.warning("audio stream ended; restarting ffmpeg in %.1fs (attempt %d)",
+                            backoff, audio_attempts)
+                self._stop.wait(timeout=backoff)
         except Exception:
             log.exception("audio loop crashed")

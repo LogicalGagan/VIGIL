@@ -63,6 +63,8 @@ class Config:
     rate_limit_window_s: float = 60.0
     request_timeout_s: float = 60.0
     max_retries: int = 4
+    circuit_breaker_threshold: int = 5
+    circuit_breaker_cooldown_s: float = 30.0
 
     # ---- memory (Objective 1) ------------------------------------------
     memory_bounded: bool = True       # False => append-only baseline
@@ -75,16 +77,20 @@ class Config:
     )
 
     # ---- provider ------------------------------------------------------
-    provider: str = "mock"            # mock | ollama | gemini
+    provider: str = "mock"            # mock | ollama | gemini | vllm
     gemini_model: str = "gemini-2.5-flash"
     gemini_api_key: str = ""
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5vl:7b"
+    vllm_endpoint: str = "http://localhost:8000/v1"
+    vllm_model: str = "qwen2.5-vl-7b-instruct"
+    vllm_api_key: str = "EMPTY"
 
     # ---- run bookkeeping ------------------------------------------------
     run_id: str = "dev"
     log_dir: str = "logs"
     emit_verbose_events: bool = True
+    emit_thumbnails: bool = False
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -95,6 +101,9 @@ class Config:
         c.gemini_model = _env("GEMINI_MODEL", c.gemini_model)
         c.ollama_host = _env("OLLAMA_HOST", c.ollama_host)
         c.ollama_model = _env("OLLAMA_MODEL", c.ollama_model)
+        c.vllm_endpoint = _env("VIGIL_VLLM_ENDPOINT", c.vllm_endpoint)
+        c.vllm_model = _env("VIGIL_VLLM_MODEL", c.vllm_model)
+        c.vllm_api_key = _env("VIGIL_VLLM_API_KEY", c.vllm_api_key)
         c.ssim_tau = _env("VIGIL_TAU", c.ssim_tau, float)
         c.adaptive_tau = _env("VIGIL_ADAPTIVE_TAU", c.adaptive_tau, bool)
         c.adaptive_k = _env("VIGIL_ADAPTIVE_K", c.adaptive_k, float)
@@ -108,4 +117,6 @@ class Config:
         d = asdict(self)
         if d.get("gemini_api_key"):
             d["gemini_api_key"] = "***redacted***"
+        if d.get("vllm_api_key") and d["vllm_api_key"] != "EMPTY":
+            d["vllm_api_key"] = "***redacted***"
         return d

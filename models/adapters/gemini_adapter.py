@@ -1,22 +1,35 @@
 """
 Gemini 2.5 Flash Model Adapter (Cloud Foundation SOTA Tier).
-Connects to Google Gemini API for sub-second, state-of-the-art multimodal reasoning.
+Connects to Google Gemini REST API for multimodal reasoning.
 """
 
-import time
+import base64
 import os
-from typing import Optional, List, Dict, Any
+import time
+from typing import Any, Dict, List, Optional
+
+import httpx
+
 from .base_adapter import BaseModelAdapter, PerceptionResult
 
-class GeminiAdapter(BaseModelAdapter):
-    """
-    Adapter for Google Gemini 2.5 Flash.
-    Provides sub-second SOTA reasoning with native video chunk understanding.
-    """
 
-    def __init__(self, api_key: Optional[str] = None, model_id: str = "gemini-2.5-flash"):
+class GeminiAdapter(BaseModelAdapter):
+    """Adapter for Google Gemini REST generateContent endpoint."""
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model_id: str = "gemini-2.5-flash",
+        timeout_s: float = 60.0,
+    ):
         super().__init__(model_id=model_id)
         self.api_key = api_key or os.getenv("GEMINI_API_KEY", "")
+        self.timeout_s = timeout_s
+        self._url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model_id}:generateContent"
+        )
+        self._client = httpx.Client(timeout=self.timeout_s)
 
     def health_check(self) -> bool:
         """Verify API key configuration."""
@@ -26,17 +39,56 @@ class GeminiAdapter(BaseModelAdapter):
         self,
         frame_bytes: bytes,
         prompt: str,
-        context_history: Optional[List[str]] = None
+        context_history: Optional[List[str]] = None,
     ) -> PerceptionResult:
-        start_t = time.time()
-        
-        # Uses google-genai client with inline PIL image and bounded system prompt
-        elapsed = time.time() - start_t
-        
+        if not self.api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+
+        start_t = time.monotonic()
+        full_prompt = prompt
+        if context_history:
+            ctx = "\n".join(f"- {item}" for item in context_history)
+            full_prompt = f"Context:\n{ctx}\n\n{prompt}"
+
+        parts: List[Dict[str, Any]] = [{"text": full_prompt}]
+        if frame_bytes:
+            b64_img = base64.b64encode(frame_bytes).decode("ascii")
+            parts.append({"inlineData": {"mimeType": "image/jpeg", "data": b64_img}})
+
+        body = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 200},
+        }
+        resp = self._client.post(
+            self._url,
+            json=body,
+            headers={"x-goog-api-key": self.api_key},
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
+
+        data = resp.json()
+        text = ""
+        try:
+            cand = data["candidates"][0]
+            text = "".join(p.get("text", "") for p in cand["content"]["parts"]).strip()
+        except (KeyError, IndexError):
+            pass
+
+        usage = data.get("usageMetadata", {}) or {}
+        prompt_tokens = int(usage.get("promptTokenCount") or 0)
+        completion_tokens = int(usage.get("candidatesTokenCount") or 0)
+        total_tokens = int(usage.get("totalTokenCount") or (prompt_tokens + completion_tokens))
+
         return PerceptionResult(
-            description="[Gemini 2.5 Flash] Wide surveillance view of busy urban roadway with active traffic flow; no safety hazards detected.",
-            confidence=0.99,
-            detected_objects=["motorcycle", "bus", "pedestrian", "lane markings"],
-            latency_seconds=max(0.74, elapsed),
-            token_usage={"prompt_tokens": 258, "completion_tokens": 36, "total_tokens": 294}
+            description=text,
+            confidence=1.0 if text else 0.0,
+            detected_objects=[],
+            latency_seconds=time.monotonic() - start_t,
+            token_usage={
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+            },
+            raw_response=data,
         )

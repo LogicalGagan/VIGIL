@@ -1,6 +1,6 @@
 # Vision-Language Model (VLM) Architecture & Benchmark Comparison
 
-This benchmark study details the multi-tiered Vision-Language Model hierarchy supported within the **VIGIL Real-Time Video Perception Framework**.
+This reference document outlines the three-tier Vision-Language Model hierarchy designed for the VIGIL framework. In the current codebase, live pipeline execution runs through `vigil/providers.py` (`MockProvider`, `OllamaProvider`, `GeminiProvider`), while `models/adapters/` holds showcase stubs and reference configs (`models/configs/models_registry.yaml`, `models/llms/`). The latency, memory, and cost figures below are reference specifications for each tier rather than measurements from `report/benchmark.md`.
 
 ---
 
@@ -23,28 +23,17 @@ This benchmark study details the multi-tiered Vision-Language Model hierarchy su
 
 ---
 
-## 2. In-Depth Architectural Evaluation
+## 2. Architectural evaluation
 
 ### Tier 1: Cloud SOTA (`Gemini 2.5 Flash`)
-- **Key Advantage:** Unmatched semantic depth and multimodal fusion. Capable of understanding complex human interactions, tracking subtle anomalous events over long horizons, and parsing audio events simultaneously with video frames.
-- **VIGIL Integration:** Triggered during cross-modal acoustic escalations (e.g. glass breaks, vehicle alarms, shouting detected by WebRTC VAD) where authoritative classification is paramount.
+Gemini 2.5 Flash handles multi-frame reasoning, long-horizon summaries, and simultaneous audio-video context. In VIGIL's design, it serves as the verification tier for escalated events where higher semantic accuracy justifies per-token API cost.
 
-### Tier 2: Enterprise On-Premises (`Qwen 2.5-VL 7B`)
-- **Key Advantage:** Complete operational privacy and zero per-token cloud billing. When paired with high-performance inference servers (vLLM, TensorRT-LLM), it delivers high throughput (15+ frames per second) with dynamic resolution scaling.
-- **VIGIL Integration:** Ideal for military, healthcare, bank vault, or private smart-city deployments where sensitive surveillance video cannot cross public internet boundaries.
+### Tier 2: Enterprise on-premises (`Qwen 2.5-VL 7B`)
+Qwen 2.5-VL 7B keeps all video inside a private network with no per-token cloud billing. Paired with vLLM or TensorRT-LLM, it supports high-throughput local inference with dynamic resolution scaling for air-gapped or regulated deployments.
 
-### Tier 3: Edge / Embedded (`Moondream2 1.86B`)
-- **Key Advantage:** Runs entirely inside consumer hardware, smart CCTV hubs, or battery-operated drone platforms. Needs less than 1.5 GB of RAM when quantized to 4 bits.
-- **VIGIL Integration:** Provides first-line perception and object tagging directly at the camera edge, conserving network bandwidth by only forwarding suspect frames up to higher tiers.
+### Tier 3: Edge and embedded (`Moondream2 1.86B`)
+Quantized to 4 bits, Moondream2 fits under 1.5 GB of RAM and runs on consumer laptops, smart CCTV hubs, or single-board computers. It can perform local first-line tagging and forward only flagged frames to larger tiers.
 
----
+## 3. Cost and bandwidth optimization with VIGIL gating
 
-## 3. Cost & Bandwidth Optimization with VIGIL Gating
-
-Under traditional un-gated streaming, feeding every frame (30 FPS) to a foundation model generates massive compute costs:
-- **Raw 30 FPS Stream:** $30 \times 3600 = 108,000$ frames/hour $\rightarrow$ **\$180 - \$450 per camera / day**.
-- **With VIGIL Dual Gating (SSIM Visual Gate + WebRTC VAD Audio Gate):**
-  - Static or repetitive frames are discarded locally in $< 2\text{ms}$.
-  - Retention rate drops to **15% - 20%**.
-  - Hourly frame queries decrease from 108,000 to under **1,200**.
-  - **Resulting Cost:** **<\$0.05 per camera / day**, representing a **>98% reduction in cloud API expenditure**.
+Feeding every frame of a 30 FPS stream to a foundation model creates 108,000 frames per hour ($180 to $450 per camera per day). With VIGIL's SSIM visual gate and WebRTC VAD audio gate discarding static frames locally in under 2 ms, retention drops to 15% to 20% and hourly queries fall below 1,200, reducing cloud API cost to under $0.05 per camera per day.

@@ -60,7 +60,7 @@ class RunMetrics:
     errors: int = 0
     rate_limit_faults: int = 0
     retries: int = 0
-    latencies: list = field(default_factory=list)
+    latencies: deque = field(default_factory=lambda: deque(maxlen=3600))
     max_queue_depth: int = 0
     tokens_by_hour: dict = field(default_factory=dict)
 
@@ -79,6 +79,14 @@ class RunMetrics:
         self.tokens_out += tokens_out
         self.latencies.append(latency)
         self.max_queue_depth = max(self.max_queue_depth, queue_depth)
+        hour = int(stream_t // 3600)
+        self.tokens_by_hour[hour] = (self.tokens_by_hour.get(hour, 0)
+                                     + tokens_in + tokens_out)
+
+    def record_compaction(self, tokens_in: int, tokens_out: int,
+                          stream_t: float = 0.0) -> None:
+        self.tokens_in += tokens_in
+        self.tokens_out += tokens_out
         hour = int(stream_t // 3600)
         self.tokens_by_hour[hour] = (self.tokens_by_hour.get(hour, 0)
                                      + tokens_in + tokens_out)

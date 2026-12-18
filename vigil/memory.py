@@ -34,7 +34,7 @@ class BaseMemory:
     def append(self, description: str) -> None:
         raise NotImplementedError
 
-    async def maybe_compact(self, provider) -> dict | None:
+    async def maybe_compact(self, provider, limiter=None) -> dict | None:
         return None
 
     def snapshot(self) -> dict:
@@ -91,9 +91,9 @@ class RollingMemory(BaseMemory):
             self._pending.append(self.recent[0])   # about to be evicted
         self.recent.append(description)
 
-    async def maybe_compact(self, provider) -> dict | None:
+    async def maybe_compact(self, provider, limiter=None) -> dict | None:
         """Fold evicted descriptions into the summary. One extra model call
-        per memory_compact_every evictions -- the entire cost of bounding."""
+        per memory_compact_every evictions."""
         if len(self._pending) < self.cfg.memory_compact_every:
             return None
 
@@ -106,6 +106,8 @@ class RollingMemory(BaseMemory):
             f"New events:\n" + "\n".join(f"- {b}" for b in batch)
         )
         try:
+            if limiter is not None:
+                await limiter.acquire()
             result = await provider.describe(prompt, images=[])
             text = (result.text or "").strip()
             if text:
@@ -117,6 +119,8 @@ class RollingMemory(BaseMemory):
                     "compaction_number": self.compactions,
                     "events_folded": len(batch),
                     "summary_chars": len(self.summary),
+                    "tokens_in": int(result.tokens_in or 0),
+                    "tokens_out": int(result.tokens_out or 0),
                 }
         except Exception:
             log.exception("compaction failed; keeping previous summary")

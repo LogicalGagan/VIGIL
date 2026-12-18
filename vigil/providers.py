@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import random
+import os
 import time
 from dataclasses import dataclass
 
@@ -52,19 +52,10 @@ class BaseProvider:
 class MockProvider(BaseProvider):
     name = "mock"
 
-    _PHRASES = [
-        "The view is unchanged.",
-        "A person walks across the frame from left to right.",
-        "A vehicle passes in the background.",
-        "The door opens and someone steps through.",
-        "Lighting shifts slightly; nothing else changes.",
-        "Two people stop and appear to talk.",
-    ]
-
     def __init__(self, cfg=None, latency: float = 0.15, seed: int = 0):
         self.cfg = cfg
         self.latency = latency
-        self._rng = random.Random(seed)
+        self.seed = seed
         self.calls = 0
 
     def _analyze_actual_frames(self, images: list[str]) -> str | None:
@@ -130,10 +121,10 @@ class MockProvider(BaseProvider):
         await asyncio.sleep(self.latency)
         self.calls += 1
 
-        # Real vision analysis if real frames are present, else fallback
+        # Run OpenCV frame analysis when frames decode; report absence deterministically
         text = self._analyze_actual_frames(images)
         if not text:
-            text = self._rng.choice(self._PHRASES)
+            text = "No decodable video frames in chunk."
 
         # Rough but stable token proxy: ~4 chars/token, ~258 tokens per image.
         tokens_in = len(prompt) // 4 + 258 * len(images)
@@ -184,9 +175,9 @@ class GeminiProvider(BaseProvider):
     name = "gemini"
 
     def __init__(self, cfg):
-        import httpx
         if not cfg.gemini_api_key:
             raise ProviderError("GEMINI_API_KEY is not set")
+        import httpx
         self.cfg = cfg
         self._client = httpx.AsyncClient(timeout=cfg.request_timeout_s)
         self._url = (
@@ -198,8 +189,8 @@ class GeminiProvider(BaseProvider):
         t0 = time.monotonic()
         parts: list[dict] = [{"text": prompt}]
         for b64 in images:
-            parts.append({"inline_data": {"mime_type": "image/jpeg",
-                                          "data": b64}})
+            parts.append({"inlineData": {"mimeType": "image/jpeg",
+                                         "data": b64}})
         body = {
             "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": 200},
@@ -238,12 +229,69 @@ class GeminiProvider(BaseProvider):
         await self._client.aclose()
 
 
+class VllmProvider(BaseProvider):
+    """OpenAI-compatible vLLM vision provider (for Qwen2.5-VL and similar servers)."""
+
+    name = "vllm"
+
+    def __init__(self, cfg):
+        import httpx
+        self.cfg = cfg
+        self._client = httpx.AsyncClient(timeout=cfg.request_timeout_s)
+        self._url = f"{cfg.vllm_endpoint.rstrip('/')}/chat/completions"
+
+    async def describe(self, prompt: str, images: list[str]) -> Completion:
+        t0 = time.monotonic()
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        for b64 in images:
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+            })
+        payload = {
+            "model": self.cfg.vllm_model,
+            "messages": [{"role": "user", "content": content}],
+            "max_tokens": 256,
+        }
+        headers = {"Authorization": f"Bearer {self.cfg.vllm_api_key}"}
+        try:
+            r = await self._client.post(self._url, json=payload, headers=headers)
+        except Exception as e:
+            raise ProviderError(f"vllm unreachable: {e}") from e
+        if r.status_code in (429, 503):
+            raise RateLimitError(f"vllm HTTP {r.status_code}")
+        if r.status_code >= 400:
+            raise ProviderError(f"vllm HTTP {r.status_code}: {r.text[:300]}")
+
+        data = r.json()
+        text = ""
+        try:
+            text = (data["choices"][0]["message"]["content"] or "").strip()
+        except (KeyError, IndexError, TypeError):
+            pass
+        usage = data.get("usage", {}) or {}
+        return Completion(
+            text=text,
+            tokens_in=int(usage.get("prompt_tokens") or 0),
+            tokens_out=int(usage.get("completion_tokens") or 0),
+            latency_s=time.monotonic() - t0,
+        )
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+
 def make_provider(cfg) -> BaseProvider:
     name = (cfg.provider or "mock").lower()
     if name == "gemini":
         return GeminiProvider(cfg)
     if name == "ollama":
         return OllamaProvider(cfg)
+    if name == "vllm":
+        return VllmProvider(cfg)
     if name == "mock":
+        allow_mock = os.environ.get("VIGIL_ALLOW_MOCK", "true").strip().lower() in ("1", "true", "yes")
+        if not allow_mock:
+            raise ProviderError("mock provider is disabled when VIGIL_ALLOW_MOCK=false")
         return MockProvider(cfg)
     raise ProviderError(f"unknown provider: {cfg.provider}")

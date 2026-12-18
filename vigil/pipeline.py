@@ -22,7 +22,7 @@ import queue as _queue
 import time
 from typing import Callable
 
-from .chunker import Chunker, Escalator
+from .chunker import Chunker, Escalator, encode_frame
 from .config import Config
 from .gate import AudioGate, GateStats, VideoGate
 from .memory import make_memory
@@ -65,11 +65,17 @@ class Pipeline:
         self._stopping = False
         self._csv: CsvLogger | None = None
         self._tokens_cum = 0
+        self._memory_lock = asyncio.Lock()
+        self._consecutive_failures = 0
+        self._circuit_open_until = 0.0
+        self._circuit_open = False
 
         # Run-tracking state for collapsed observable events
         self._drop_run: dict | None = None
         self._speech_run: dict | None = None
         self._silence_run: dict | None = None
+        self._last_audio_rms: float = 0.0
+        self._last_audio_speech: bool = False
 
     # -- run flush helpers ------------------------------------------------
     def _flush_drop_run(self) -> None:
@@ -144,6 +150,7 @@ class Pipeline:
             "tau": round(self.video_gate.tau, 4),
             "escalated": self.escalator.active,
             "queue_depth": self.queue.qsize(),
+            "queue_maxsize": self.cfg.queue_maxsize,
             "frames_captured": self.source.frames_captured,
             "reconnects": self.source.reconnects,
             "gate": self.gate_stats.snapshot(),
@@ -237,6 +244,8 @@ class Pipeline:
                         break
                     did_work = True
                     speech, rms = self.audio_gate.is_speech(a.pcm)
+                    self._last_audio_rms = rms
+                    self._last_audio_speech = speech
                     fired = self.escalator.consider(speech, rms, t=a.t)
                     if speech or rms > 0:
                         self.chunker.add_audio(speech, rms, a.t,
@@ -292,6 +301,8 @@ class Pipeline:
                             "type": "frame", "t": round(v.t, 2),
                             "kept": keep, "ssim": round(score, 4),
                             "tau": round(self.video_gate.tau, 4),
+                            "rms": round(self._last_audio_rms, 4),
+                            "speech": self._last_audio_speech,
                             "gate": self.gate_stats.snapshot(),
                             "cost": "free",
                         })
@@ -299,14 +310,22 @@ class Pipeline:
                         self._flush_drop_run()
                         reason = "escalated" if self.escalator.active else "change"
                         if self.cfg.emit_verbose_events:
-                            self._emit({
+                            ev_kept = {
                                 "type": "frame_kept",
                                 "t": round(v.t, 3),
                                 "ssim": round(score, 4),
                                 "tau": round(self.video_gate.tau, 4),
                                 "reason": reason,
                                 "cost": "free",
-                            })
+                            }
+                            if self.cfg.emit_thumbnails:
+                                try:
+                                    import cv2
+                                    thumb_img = cv2.resize(v.frame, (160, 90), interpolation=cv2.INTER_AREA)
+                                    ev_kept["thumb_b64"] = encode_frame(thumb_img, quality=55)
+                                except Exception:
+                                    pass
+                            self._emit(ev_kept)
                         chunk = self.chunker.add_frame(v.frame, v.t)
                         if chunk:
                             await self._enqueue(chunk)
@@ -359,6 +378,7 @@ class Pipeline:
                 "images": len(chunk.frames_b64),
                 "speech_ms": chunk.speech_ms,
                 "queue_depth": self.queue.qsize(),
+                "queue_maxsize": self.cfg.queue_maxsize,
                 "cost": "free",
             })
         if waited > 0.5:
@@ -376,19 +396,29 @@ class Pipeline:
                     await self._process(chunk)
                 except asyncio.CancelledError:
                     raise
-                except Exception:
+                except Exception as exc:
                     log.exception("worker %d failed on chunk %d",
                                   wid, chunk.index)
                     self.metrics.errors += 1
+                    self._log_row(chunk, None, self.queue.qsize(), 0, str(exc))
                 finally:
                     self.queue.task_done()
         except asyncio.CancelledError:
             raise
 
     async def _process(self, chunk) -> None:
-        prompt = self.memory.build_prompt(chunk)
-        images = chunk.frames_b64
         depth = self.queue.qsize()
+        now = time.monotonic()
+        if self._circuit_open and now < self._circuit_open_until:
+            self.metrics.errors += 1
+            self._log_row(chunk, None, depth, 0, "circuit_open")
+            self._emit({"type": "error", "chunk": chunk.index,
+                        "error": "circuit_open", "cost": "free"})
+            return
+
+        async with self._memory_lock:
+            prompt = self.memory.build_prompt(chunk)
+        images = chunk.frames_b64
 
         completion = None
         retries = 0
@@ -421,20 +451,47 @@ class Pipeline:
         if completion is None:
             self.metrics.errors += 1
             self.metrics.retries += retries
+            self._consecutive_failures += 1
+            if (not self._circuit_open
+                    and self._consecutive_failures >= self.cfg.circuit_breaker_threshold):
+                self._circuit_open = True
+                self._circuit_open_until = (
+                    time.monotonic() + self.cfg.circuit_breaker_cooldown_s
+                )
+                log.error("circuit breaker opened after %d failures",
+                          self._consecutive_failures)
+                self._emit({
+                    "type": "degraded",
+                    "consecutive_failures": self._consecutive_failures,
+                    "cooldown_s": self.cfg.circuit_breaker_cooldown_s,
+                    "cost": "free",
+                })
             self._log_row(chunk, None, depth, retries, last_error)
             self._emit({"type": "error", "chunk": chunk.index,
                         "error": last_error, "cost": "free"})
             return
 
+        self._consecutive_failures = 0
+        self._circuit_open = False
+        self._circuit_open_until = 0.0
+
         description = completion.text or "(no description returned)"
-        self.memory.append(description)
-        compact_res = await self.memory.maybe_compact(self.provider)
+        async with self._memory_lock:
+            self.memory.append(description)
+            compact_res = await self.memory.maybe_compact(
+                self.provider, limiter=self.limiter
+            )
         if compact_res:
+            c_in = compact_res.get("tokens_in", 0)
+            c_out = compact_res.get("tokens_out", 0)
+            self.metrics.record_compaction(c_in, c_out, chunk.t_start)
+            self._tokens_cum += c_in + c_out
             self._emit({
                 "type": "memory_compacted",
                 "compaction_number": compact_res["compaction_number"],
                 "events_folded": compact_res["events_folded"],
                 "summary_chars": compact_res["summary_chars"],
+                "tokens": c_in + c_out,
                 "cost": "billed",
             })
 
