@@ -122,16 +122,38 @@ class CsvLogger:
                                  extrasaction="ignore")
         self._w.writeheader()
         self._fh.flush()
+        self._next_chunk = 0
+        self._buffer: dict[int, dict] = {}
 
     def write(self, row: dict) -> None:
         try:
-            self._w.writerow(row)
+            chunk_idx = row.get("chunk_index")
+            if chunk_idx is None:
+                self._w.writerow(row)
+                self._fh.flush()
+                return
+
+            self._buffer[chunk_idx] = row
+            while self._next_chunk in self._buffer:
+                r = self._buffer.pop(self._next_chunk)
+                self._w.writerow(r)
+                self._next_chunk += 1
             self._fh.flush()   # survive a crash mid-run
         except Exception:
             log.exception("csv write failed")
 
+    def flush_remaining(self) -> None:
+        try:
+            for idx in sorted(self._buffer.keys()):
+                self._w.writerow(self._buffer[idx])
+            self._buffer.clear()
+            self._fh.flush()
+        except Exception:
+            pass
+
     def close(self) -> None:
         try:
+            self.flush_remaining()
             self._fh.close()
         except Exception:
             pass

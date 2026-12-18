@@ -1,0 +1,32 @@
+{
+  "profiles": {
+    "realtime_surveillance": {
+      "description": "Optimized for fast throughput and low latency per frame",
+      "temperature": 0.1,
+      "top_p": 0.85,
+      "max_tokens": 128,
+      "frequency_penalty": 0.0,
+      "presence_penalty": 0.0,
+      "include_bounding_boxes": false,
+      "temporal_context_frames": 3
+    },
+    "forensic_deep_investigation": {
+      "description": "Escalated mode triggered by acoustic or motion spikes; captures deep spatial details",
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "max_tokens": 512,
+      "frequency_penalty": 0.1,
+      "presence_penalty": 0.1,
+      "include_bounding_boxes": true,
+      "temporal_context_frames": 10
+    },
+    "edge_power_saver": {
+      "description": "Minimal token generation for battery-operated or resource-constrained nodes",
+      "temperature": 0.0,
+      "top_p": 0.7,
+      "max_tokens": 64,
+      "quantization_level": "INT4",
+      "temporal_context_frames": 1
+    }
+  }
+}

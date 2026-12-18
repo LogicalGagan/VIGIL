@@ -1,0 +1,30 @@
+{
+  "provider": "Google DeepMind / Google AI Studio",
+  "model_id": "gemini-2.5-flash",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  "supported_modalities": [
+    "image/jpeg",
+    "image/png",
+    "video/mp4",
+    "audio/mp3",
+    "audio/wav",
+    "text/plain"
+  ],
+  "context_window_tokens": 1048576,
+  "max_output_tokens": 8192,
+  "pricing": {
+    "currency": "USD",
+    "input_per_million_tokens": 0.075,
+    "output_per_million_tokens": 0.30,
+    "free_tier_limits": {
+      "requests_per_minute": 15,
+      "requests_per_day": 1500,
+      "tokens_per_minute": 1000000
+    }
+  },
+  "measured_latency": {
+    "cold_start": "1.2s",
+    "median_p50": "0.74s",
+    "p95": "1.10s"
+  }
+}

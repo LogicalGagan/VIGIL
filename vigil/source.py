@@ -69,49 +69,96 @@ def resolve_url(url: str, target_height: int = 480) -> str:
     except ImportError as e:  # pragma: no cover
         raise SourceError("yt-dlp is required to resolve page URLs") from e
 
+    # Check for available JS runtime (Node, Deno, Bun) to decrypt YouTube signatures
+    js_runtimes = {}
+    if shutil.which("node"):
+        js_runtimes["node"] = {}
+    elif shutil.which("deno"):
+        js_runtimes["deno"] = {}
+
     opts = {
         "quiet": True,
         "no_warnings": True,
-        "format": f"best[height<={target_height}]/best",
+        "format": f"best[height<={target_height}]/bestvideo[height<={target_height}]+bestaudio/best",
         "noplaylist": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android", "ios", "web"]
+            }
+        }
     }
+    if js_runtimes:
+        opts["js_runtimes"] = js_runtimes
 
     info = None
-    # First try: normal extraction with format filtering.
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        try:
+    # First try: standard extraction with player client configuration.
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
-        except Exception:
-            pass
+    except Exception as e:
+        log.warning("yt-dlp standard extraction failed: %s", e)
+
+    # Fallback try: extract without format restrictions.
+    if info is None or not (info.get("url") or info.get("formats")):
+        try:
+            fallback_opts = {
+                "quiet": True,
+                "no_warnings": True,
+                "noplaylist": True,
+                "extractor_args": {
+                    "youtube": {
+                        "player_client": ["android", "web"]
+                    }
+                }
+            }
+            if js_runtimes:
+                fallback_opts["js_runtimes"] = js_runtimes
+            with yt_dlp.YoutubeDL(fallback_opts) as ydl2:
+                info = ydl2.extract_info(url, download=False)
+        except Exception as e:
+            log.warning("yt-dlp fallback extraction failed: %s", e)
 
     if info is None:
-        # Second try: skip format selection entirely and just extract
-        # metadata.  HLS-only live streams (e.g. YouTube) have formats
-        # whose protocol is m3u8_native; yt-dlp's format selector
-        # sometimes rejects them even with "best".
-        log.warning("format filter failed; extracting without processing")
-        opts.pop("format", None)
-        with yt_dlp.YoutubeDL(opts) as ydl2:
-            info = ydl2.extract_info(url, download=False, process=False)
+        raise SourceError(f"yt-dlp could not retrieve metadata for {url}")
 
-    if info.get("url"):
-        return info["url"]
+    # If info has a direct playable url (and it's not a storyboard or manifest-less image)
+    direct_url = info.get("url")
+    if direct_url and not any(direct_url.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp", ".mhtml")):
+        return direct_url
 
-    # Walk formats and pick the best one whose height is at most
-    # target_height, falling back to any playable URL.
-    best_url = None
-    for f in info.get("formats", []):
+    # Walk formats and pick the best playable video stream whose height is at most target_height.
+    # Exclude storyboard (mhtml/images) and audio-only formats.
+    formats = info.get("formats", [])
+    valid_video_formats = []
+    for f in formats:
         furl = f.get("url")
         if not furl:
             continue
+        ext = f.get("ext", "")
+        vcodec = f.get("vcodec", "none")
+        if vcodec == "none" or ext in ("mhtml", "jpg", "jpeg", "png", "webp"):
+            continue
         h = f.get("height") or 0
-        if h and h <= target_height:
-            best_url = furl          # keep scanning for a higher-res match
-        elif best_url is None:
-            best_url = furl          # fallback: anything playable
-    if best_url:
-        return best_url
-    raise SourceError(f"yt-dlp returned no playable URL for {url}")
+        valid_video_formats.append((h, furl))
+
+    if valid_video_formats:
+        # Sort ascending by height
+        valid_video_formats.sort(key=lambda x: x[0])
+        # Find best height <= target_height
+        matching = [furl for h, furl in valid_video_formats if h <= target_height]
+        if matching:
+            return matching[-1]
+        # Otherwise lowest resolution above target_height
+        return valid_video_formats[0][1]
+
+    # Last resort fallback: any format with an actual url that isn't storyboard
+    for f in formats:
+        furl = f.get("url")
+        ext = f.get("ext", "")
+        if furl and ext not in ("mhtml", "jpg", "jpeg", "png", "webp"):
+            return furl
+
+    raise SourceError(f"yt-dlp returned no playable video stream for {url}")
 
 
 def find_ffmpeg() -> str | None:
@@ -185,7 +232,12 @@ class StreamSource:
 
     @property
     def elapsed(self) -> float:
-        return 0.0 if self._t0 is None else time.monotonic() - self._t0
+        if self._t0 is None:
+            return 0.0
+        wall = time.monotonic() - self._t0
+        if self.is_file:
+            return wall * max(self.cfg.replay_speed, 0.01)
+        return wall
 
     # -- video ------------------------------------------------------------
     def _open_capture(self) -> cv2.VideoCapture:
@@ -285,6 +337,10 @@ class StreamSource:
                     self._next_stream_sample = stream_t + interval
                     t_item = stream_t
                 else:
+                    # For live network streams (HLS/RTSP), pace frame reading so we don't
+                    # blast through bursty network segments in milliseconds and freeze.
+                    # Pacing at ~25fps gives a smooth live video feed without segment pauses.
+                    time.sleep(0.033)
                     now = time.monotonic()
                     if now < next_sample:
                         continue
@@ -319,10 +375,6 @@ class StreamSource:
             "-vn", "-f", "s16le", "-acodec", "pcm_s16le",
             "-ar", str(sr), "-ac", "1", "-",
         ]
-        if self.is_file:
-            speed = max(self.cfg.replay_speed, 0.01)
-            cmd.insert(1, str(speed))
-            cmd.insert(1, "-readrate")
 
         try:
             self._ff = subprocess.Popen(
@@ -351,6 +403,11 @@ class StreamSource:
                 if self.is_file:
                     audio_frame_idx += 1
                     t_item = audio_frame_idx * frame_dur_s
+                    target_wall = (self._t0
+                                   + t_item / max(self.cfg.replay_speed, 0.01))
+                    delay = target_wall - time.monotonic()
+                    if delay > 0:
+                        time.sleep(delay)
                 else:
                     t_item = time.monotonic() - self._t0
                 item = AudioItem(t=t_item, pcm=buf)

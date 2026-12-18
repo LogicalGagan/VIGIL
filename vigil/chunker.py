@@ -55,21 +55,26 @@ class Escalator:
         self.gate = video_gate
         self.stats = stats
         self._until: float = 0.0
+        self._last_t: float = 0.0
 
     @property
     def active(self) -> bool:
-        return time.monotonic() < self._until
+        now = self._last_t if self._last_t > 0 else time.monotonic()
+        return now < self._until
 
-    def consider(self, speech: bool, rms: float) -> bool:
+    def consider(self, speech: bool, rms: float, t: float | None = None) -> bool:
         """Trigger on a voiced frame that is also loud. Returns True if
         this call started or extended an escalation window."""
+        if t is not None:
+            self._last_t = t
         if not self.cfg.escalation_enabled:
             return False
         if not (speech and rms >= self.cfg.escalation_rms_threshold):
             return False
 
         was_active = self.active
-        self._until = time.monotonic() + self.cfg.escalation_hold_s
+        base_t = t if t is not None else time.monotonic()
+        self._until = base_t + self.cfg.escalation_hold_s
         self.gate.set_tau(self.cfg.escalation_tau)
         if not was_active:
             if self.stats is not None:
@@ -79,8 +84,10 @@ class Escalator:
             return True
         return False
 
-    def tick(self) -> None:
+    def tick(self, t: float | None = None) -> None:
         """Called each loop; restores the baseline tau when the hold ends."""
+        if t is not None:
+            self._last_t = t
         if self.cfg.escalation_enabled and not self.active:
             self.gate.reset_tau()
 

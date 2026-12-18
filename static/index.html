@@ -931,11 +931,6 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
         Start Stream
       </button>
-      <button id="btnUpload" class="btn btn-secondary">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-        Upload Video
-      </button>
-      <input type="file" id="filePicker" accept="video/*" style="display:none;">
       <button id="btnStop" class="btn btn-stop" disabled>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
         Stop
@@ -972,19 +967,19 @@
         <select id="provider">
           <option value="mock" selected>Local Computer Vision (Zero Cost)</option>
           <option value="gemini">Gemini 2.5 Flash (AI Descriptions)</option>
-          <option value="ollama">Ollama (Local qwen2.5vl)</option>
+          <option value="ollama">Ollama (Local qwen2.5vl / moondream)</option>
         </select>
-      </div>
-
-      <div class="setting-group" id="backendGroup">
-        <span>Backend:</span>
-        <input type="text" id="backendUrl" class="api-key-input" placeholder="Current Origin (or https://...)" title="URL of backend server (e.g. on Render/Cloudflare) when hosted on Netlify">
       </div>
 
       <div class="setting-group" id="geminiKeyGroup" style="display:none;">
         <span>API Key:</span>
         <input type="password" id="geminiKey" class="api-key-input" placeholder="Paste Gemini API Key...">
       </div>
+
+      <label class="toggle-label">
+        <input id="adaptive" type="checkbox" checked>
+        <span title="Dynamically updates threshold based on rolling scene variance">Adaptive Gating</span>
+      </label>
 
       <label class="toggle-label">
         <input id="esc" type="checkbox" checked>
@@ -1176,6 +1171,7 @@
   let autoScroll = true;
   let ssimHistory = [];
   const MAX_SSIM_POINTS = 60;
+  let dynamicTau = null;
 
   // Real-time Clock
   setInterval(() => {
@@ -1200,8 +1196,8 @@
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    const tau = parseFloat($('tau').value) || 0.92;
-    const tauY = h - (tau * h);
+    const activeTau = dynamicTau !== null ? dynamicTau : (parseFloat($('tau').value) || 0.92);
+    const tauY = h - (activeTau * h);
 
     // Grid lines
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
@@ -1566,6 +1562,13 @@
       try { ev = JSON.parse(e.data); } catch { return; }
 
       if (ev.type === 'frame') {
+        if (ev.tau !== undefined) {
+          dynamicTau = ev.tau;
+          const tauValEl = $('tauVal');
+          if (tauValEl) {
+            tauValEl.textContent = `${ev.tau.toFixed(2)} (adaptive)`;
+          }
+        }
         ssimHistory.push({ score: ev.ssim, kept: ev.kept });
         if (ssimHistory.length > MAX_SSIM_POINTS) ssimHistory.shift();
         renderChart();
@@ -1618,6 +1621,7 @@
         body: JSON.stringify({
           url: url,
           tau: parseFloat($('tau').value),
+          adaptive: $('adaptive').checked,
           escalation: $('esc').checked,
           gate: $('gate').checked,
           bounded: $('bounded').checked,
@@ -1650,36 +1654,6 @@
     }
   };
 
-  // Video File Upload
-  $('btnUpload').onclick = () => $('filePicker').click();
-  $('filePicker').onchange = async e => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const fd = new FormData();
-    fd.append('file', file);
-    $('btnUpload').disabled = true;
-    $('btnUpload').textContent = 'Uploading...';
-
-    try {
-      const res = await fetch(apiUrl('/api/upload'), { method: 'POST', body: fd });
-      const data = await res.json();
-      if (res.ok && data.path) {
-        $('url').value = data.path;
-        $('btnStart').click();
-      } else {
-        showError(data.error || 'Failed to upload video');
-      }
-    } catch (err) {
-      showError('Upload error: ' + err);
-    } finally {
-      $('btnUpload').disabled = false;
-      $('btnUpload').innerHTML = `
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-        Upload Video`;
-    }
-  };
-
   $('btnAutoScroll').onclick = () => {
     autoScroll = !autoScroll;
     $('btnAutoScroll').classList.toggle('active', autoScroll);
@@ -1698,21 +1672,6 @@
   };
 
   $('filterInput').oninput = applyFilter;
-
-  // Initialize Backend URL input
-  const backendInput = $('backendUrl');
-  if (backendInput) {
-    backendInput.value = getBackendUrl();
-    backendInput.onchange = e => {
-      localStorage.setItem('vigil_backend_url', e.target.value.trim());
-      if (ws) {
-        try { ws.close(); } catch (_) {}
-      }
-      connect();
-      fetch(apiUrl('/api/status')).then(r => r.json()).then(applyStatus).catch(() => {});
-      restartFeed();
-    };
-  }
 
   connect();
   fetch(apiUrl('/api/status')).then(r => r.json()).then(applyStatus).catch(() => {});

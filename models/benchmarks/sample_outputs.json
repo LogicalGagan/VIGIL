@@ -1,0 +1,60 @@
+{
+  "scenarios": [
+    {
+      "scenario_id": "traffic_intersection_01",
+      "timestamp": "2026-11-29T10:14:22Z",
+      "ground_truth_event": "Emergency ambulance passing through red signal with siren active",
+      "model_evaluations": {
+        "gemini_2_5_flash": {
+          "description": "An emergency ambulance with flashing emergency lights is navigating through a four-way intersection. Cross-traffic has yielded on both lanes.",
+          "confidence": 0.99,
+          "latency_seconds": 0.76,
+          "alert_triggered": true,
+          "severity": "ELEVATED"
+        },
+        "qwen_2_5_vl_7b": {
+          "description": "Ambulance vehicle active in intersection with visual warning lights. Two passenger cars stationary at stop line.",
+          "confidence": 0.96,
+          "latency_seconds": 0.41,
+          "alert_triggered": true,
+          "severity": "ELEVATED"
+        },
+        "moondream2_edge": {
+          "description": "White van with red markings and lights moving through road intersection.",
+          "confidence": 0.87,
+          "latency_seconds": 2.10,
+          "alert_triggered": false,
+          "severity": "NORMAL"
+        }
+      }
+    },
+    {
+      "scenario_id": "perimeter_security_02",
+      "timestamp": "2026-11-29T14:32:05Z",
+      "ground_truth_event": "Unidentified individual climbing restricted perimeter fence",
+      "model_evaluations": {
+        "gemini_2_5_flash": {
+          "description": "Perimeter breach detected: Adult human wearing dark hoodie scaling the chain-link security fence on north boundary.",
+          "confidence": 0.98,
+          "latency_seconds": 0.81,
+          "alert_triggered": true,
+          "severity": "CRITICAL"
+        },
+        "qwen_2_5_vl_7b": {
+          "description": "Person scaling security fence in restricted area. High probability intrusion event.",
+          "confidence": 0.95,
+          "latency_seconds": 0.44,
+          "alert_triggered": true,
+          "severity": "CRITICAL"
+        },
+        "moondream2_edge": {
+          "description": "Person standing on fence outdoors near trees.",
+          "confidence": 0.84,
+          "latency_seconds": 1.95,
+          "alert_triggered": true,
+          "severity": "WARNING"
+        }
+      }
+    }
+  ]
+}

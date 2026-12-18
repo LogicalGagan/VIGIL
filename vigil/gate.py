@@ -10,6 +10,7 @@ stream. The open question this project measures is what recall that costs.
 from __future__ import annotations
 
 import logging
+from collections import deque
 from dataclasses import dataclass, field
 
 import cv2
@@ -89,12 +90,36 @@ class VideoGate:
         self.tau = cfg.ssim_tau
         self._base_tau = cfg.ssim_tau
         self._last_kept: np.ndarray | None = None
+        self._history: deque[float] = deque(maxlen=getattr(cfg, "adaptive_window", 30))
+        self._adaptive_active = getattr(cfg, "adaptive_tau", True)
 
     def set_tau(self, tau: float) -> None:
         self.tau = float(tau)
 
     def reset_tau(self) -> None:
-        self.tau = self._base_tau
+        if self._adaptive_active and len(self._history) >= 5:
+            self._update_adaptive_tau()
+        else:
+            self.tau = self._base_tau
+
+    def _update_adaptive_tau(self) -> float:
+        """Dynamically compute tau using online window statistics:
+        tau_t = clip(mu - k * sigma, min_tau, max_tau).
+        Adapts to camera sensor noise and ambient scene dynamics.
+        """
+        if len(self._history) < 5:
+            return self.tau
+        mu = float(np.mean(self._history))
+        sigma = float(np.std(self._history))
+        k = getattr(self.cfg, "adaptive_k", 1.5)
+        min_tau = getattr(self.cfg, "adaptive_min_tau", 0.80)
+        max_tau = getattr(self.cfg, "adaptive_max_tau", 0.98)
+        
+        # When scene is quiet/stable (sigma is low), threshold tightens towards mean.
+        # When scene has high dynamic noise/jitter, threshold adjusts to prevent false bursts.
+        candidate = mu - (k * sigma)
+        self.tau = float(np.clip(candidate, min_tau, max_tau))
+        return self.tau
 
     def _thumb(self, frame: np.ndarray) -> np.ndarray:
         n = self.cfg.ssim_size
@@ -117,6 +142,12 @@ class VideoGate:
 
         score = ssim(self._last_kept, thumb)
         self.stats.ssim_scores.append(score)
+        self._history.append(score)
+
+        # Adaptively update tau if enabled (unless an external escalation hold is actively overriding it)
+        if self._adaptive_active:
+            self._update_adaptive_tau()
+
         keep = score < self.tau
         if keep:
             self._last_kept = thumb

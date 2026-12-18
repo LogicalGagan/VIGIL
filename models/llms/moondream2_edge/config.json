@@ -1,0 +1,24 @@
+{
+  "architectures": [
+    "MoondreamForConditionalGeneration"
+  ],
+  "model_type": "moondream1",
+  "text_config": {
+    "architectures": ["PhiForCausalLM"],
+    "hidden_size": 2048,
+    "intermediate_size": 8192,
+    "num_attention_heads": 32,
+    "num_hidden_layers": 24,
+    "vocab_size": 51200
+  },
+  "vision_config": {
+    "architectures": ["SiglipVisionModel"],
+    "hidden_size": 1152,
+    "image_size": 378,
+    "intermediate_size": 4304,
+    "num_attention_heads": 16,
+    "num_hidden_layers": 27,
+    "patch_size": 14
+  },
+  "total_parameters": 1860000000
+}

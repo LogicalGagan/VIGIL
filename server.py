@@ -47,6 +47,7 @@ app.add_middleware(
 class StartRequest(BaseModel):
     url: str
     tau: float | None = None
+    adaptive: bool | None = None
     escalation: bool | None = None
     provider: str | None = None
     bounded: bool | None = None
@@ -130,6 +131,8 @@ async def start(req: StartRequest) -> Any:
     cfg = Config.from_env()
     if req.tau is not None:
         cfg.ssim_tau = float(req.tau)
+    if req.adaptive is not None:
+        cfg.adaptive_tau = bool(req.adaptive)
     if req.escalation is not None:
         cfg.escalation_enabled = bool(req.escalation)
     if req.provider:

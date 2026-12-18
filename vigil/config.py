@@ -35,6 +35,11 @@ class Config:
     # ---- gate (Objective 1) --------------------------------------------
     gate_enabled: bool = True
     ssim_tau: float = 0.92            # forward frame when ssim < tau
+    adaptive_tau: bool = True         # dynamic statistical threshold based on stream activity
+    adaptive_k: float = 1.5           # multiplier for standard deviation (tau = mean - k*std)
+    adaptive_window: int = 30         # sliding window size of SSIM history
+    adaptive_min_tau: float = 0.80    # safety lower bound for tau
+    adaptive_max_tau: float = 0.98    # safety upper bound for tau
     ssim_size: int = 128              # thumbnail edge length for comparison
     vad_enabled: bool = True
     vad_aggressiveness: int = 2       # 0 (permissive) .. 3 (strict)
@@ -91,6 +96,8 @@ class Config:
         c.ollama_host = _env("OLLAMA_HOST", c.ollama_host)
         c.ollama_model = _env("OLLAMA_MODEL", c.ollama_model)
         c.ssim_tau = _env("VIGIL_TAU", c.ssim_tau, float)
+        c.adaptive_tau = _env("VIGIL_ADAPTIVE_TAU", c.adaptive_tau, bool)
+        c.adaptive_k = _env("VIGIL_ADAPTIVE_K", c.adaptive_k, float)
         c.capture_fps = _env("VIGIL_FPS", c.capture_fps, float)
         c.log_dir = _env("VIGIL_LOG_DIR", c.log_dir)
         c.replay_speed = _env("VIGIL_REPLAY_SPEED", c.replay_speed, float)

@@ -1,0 +1,19 @@
+{
+  "quantization_format": "GGUF",
+  "quantization_type": "Q4_K_M",
+  "block_size": 32,
+  "weight_memory_footprint_mb": 1148,
+  "activation_memory_mb": 312,
+  "total_ram_required_mb": 1460,
+  "target_execution_devices": [
+    "Intel Core i5 / i7 (AVX2/AVX-512)",
+    "Intel Iris Xe Graphics (OpenVINO / SYCL)",
+    "Apple Silicon M1/M2/M3 (Metal Performance Shaders)",
+    "Raspberry Pi 5 (8GB RAM, ARM NEON)"
+  ],
+  "typical_chunk_latency": {
+    "intel_iris_xe_cpu": "18.2s - 24.8s",
+    "apple_m2_unified": "2.4s - 3.8s",
+    "nvidia_gtx_1650": "1.8s - 2.5s"
+  }
+}

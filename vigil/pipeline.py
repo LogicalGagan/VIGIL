@@ -237,7 +237,7 @@ class Pipeline:
                         break
                     did_work = True
                     speech, rms = self.audio_gate.is_speech(a.pcm)
-                    fired = self.escalator.consider(speech, rms)
+                    fired = self.escalator.consider(speech, rms, t=a.t)
                     if speech or rms > 0:
                         self.chunker.add_audio(speech, rms, a.t,
                                                escalated=fired)
@@ -276,7 +276,7 @@ class Pipeline:
                             if self._silence_run["t_end"] - self._silence_run["t_start"] >= 30.0:
                                 self._flush_silence_run()
 
-                self.escalator.tick()
+                self.escalator.tick(t=self.source.elapsed)
 
                 # --- video
                 for _ in range(16):
@@ -291,6 +291,7 @@ class Pipeline:
                         self._emit({
                             "type": "frame", "t": round(v.t, 2),
                             "kept": keep, "ssim": round(score, 4),
+                            "tau": round(self.video_gate.tau, 4),
                             "gate": self.gate_stats.snapshot(),
                             "cost": "free",
                         })
