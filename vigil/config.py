@@ -83,7 +83,7 @@ class Config:
     gemini_model: str = "gemini-4-hydrogen"
     gemini_api_key: str = ""
     gemini_thinking_level: str = "low"           # minimal | low | medium | high | xhigh
-    gemini_media_resolution: str = "media_resolution_medium"
+    gemini_media_resolution: str = "MEDIA_RESOLUTION_MEDIUM"
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5vl:7b"
     ollama_keep_alive: str = "10m"

@@ -23,6 +23,71 @@ registry:
     active_in_pipeline: true
     fallback_tier: "edge_embedded"
 
+  gemini_4_carbon:
+    tier: "cloud_foundation"
+    display_name: "Google Gemini 4 Carbon"
+    provider: "google"
+    modality: ["image", "video", "audio", "text"]
+    context_window: 1048576
+    target_hardware: "Cloud Managed (Google TPU)"
+    typical_latency_ms: 1400
+    cost_per_million_tokens_usd: 1.25
+    adapter_class: "GeminiAdapter"
+    active_in_pipeline: false
+    fallback_tier: "edge_embedded"
+
+  gemini_4_neon:
+    tier: "cloud_foundation"
+    display_name: "Google Gemini 4 Neon"
+    provider: "google"
+    modality: ["image", "video", "audio", "text"]
+    context_window: 1048576
+    target_hardware: "Cloud Managed (Google TPU)"
+    typical_latency_ms: 1200
+    cost_per_million_tokens_usd: 1.25
+    adapter_class: "GeminiAdapter"
+    active_in_pipeline: false
+    fallback_tier: "edge_embedded"
+
+  gemini_4_argon:
+    tier: "cloud_foundation"
+    display_name: "Google Gemini 4 Argon"
+    provider: "google"
+    modality: ["image", "video", "audio", "text"]
+    context_window: 1048576
+    target_hardware: "Cloud Managed (Google TPU)"
+    typical_latency_ms: 900
+    cost_per_million_tokens_usd: 0.30
+    adapter_class: "GeminiAdapter"
+    active_in_pipeline: false
+    fallback_tier: "edge_embedded"
+
+  gemini_4_live:
+    tier: "cloud_foundation"
+    display_name: "Google Gemini 4 Live"
+    provider: "google"
+    modality: ["image", "video", "audio", "text"]
+    context_window: 1048576
+    target_hardware: "Cloud Managed (Google TPU)"
+    typical_latency_ms: 400
+    cost_per_million_tokens_usd: 0.10
+    adapter_class: "GeminiAdapter"
+    active_in_pipeline: false
+    fallback_tier: "edge_embedded"
+
+  gemini_helium:
+    tier: "cloud_foundation"
+    display_name: "Google Gemini Helium"
+    provider: "google"
+    modality: ["image", "video", "audio", "text"]
+    context_window: 1048576
+    target_hardware: "Cloud Managed (Google TPU)"
+    typical_latency_ms: 650
+    cost_per_million_tokens_usd: 0.10
+    adapter_class: "GeminiAdapter"
+    active_in_pipeline: false
+    fallback_tier: "edge_embedded"
+
   gemini_2_5_flash:
     tier: "cloud_foundation"
     display_name: "Google Gemini 2.5 Flash (Legacy)"

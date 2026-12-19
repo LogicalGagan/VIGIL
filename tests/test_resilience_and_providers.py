@@ -88,7 +88,7 @@ def test_gemini_4_payload_and_retry_after_handling():
             url, body = seen_bodies[-1]
             assert "gemini-4-hydrogen:generateContent" in url
             assert body["generationConfig"]["thinkingConfig"]["thinkingLevel"] == "low"
-            assert body["generationConfig"]["mediaResolution"] == "media_resolution_medium"
+            assert body["generationConfig"]["mediaResolution"] == "MEDIA_RESOLUTION_MEDIUM"
         finally:
             await prov.aclose()
 
@@ -288,3 +288,93 @@ def test_source_ssl_cert_ffmpeg_fallback_and_webcam_audio_disabled(monkeypatch):
     net_src._resolved = "https://example.com/live/index.m3u8"
     cap = net_src._open_capture()
     assert isinstance(cap, _FakeFFCap)
+
+
+def test_all_gemini_4_models_and_thought_part_filtering():
+    models = (
+        "gemini-4-hydrogen",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-argon",
+        "gemini-4-live",
+        "gemini-helium",
+    )
+
+    async def run():
+        for model_id in models:
+            seen = {}
+
+            def handler(req: httpx.Request) -> httpx.Response:
+                seen["url"] = str(req.url)
+                seen["body"] = json.loads(req.content)
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {"thought": True, "text": "internal reasoning"},
+                                        {"text": f"ok:{model_id}"},
+                                    ]
+                                }
+                            }
+                        ],
+                        "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 4},
+                    },
+                )
+
+            cfg = Config(provider="gemini", gemini_api_key="test-key", gemini_model=model_id)
+            prov = GeminiProvider(cfg)
+            prov._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            try:
+                res = await prov.describe("describe frame", ["AAAA"])
+                assert f"{model_id}:generateContent" in seen["url"]
+                assert seen["body"]["generationConfig"]["thinkingConfig"]["thinkingLevel"] == "low"
+                assert seen["body"]["generationConfig"]["mediaResolution"] == "MEDIA_RESOLUTION_MEDIUM"
+                assert res.text == f"ok:{model_id}"
+            finally:
+                await prov.aclose()
+
+    asyncio.run(run())
+
+
+def test_real_webrtc_vad_and_ssim_on_demo_clip():
+    import cv2
+    import numpy as np
+    from vigil.gate import AudioGate, VideoGate
+
+    cfg = Config(provider="mock")
+    ag = AudioGate(cfg)
+    assert ag._vad is not None, "expected real WebRTC VAD backend to initialize"
+
+    # 30 ms of silence at 16 kHz (480 samples)
+    silence = b"\x00" * 960
+    speech_sil, rms_sil = ag.is_speech(silence)
+    assert speech_sil is False
+    assert rms_sil == 0.0
+
+    # 30 ms speech-like formant wave (220 Hz + 660 Hz)
+    t = np.arange(480, dtype=np.float32) / 16000.0
+    wave = (0.35 * np.sin(2 * np.pi * 220 * t) + 0.2 * np.sin(2 * np.pi * 660 * t)) * 32767.0
+    pcm = wave.astype(np.int16).tobytes()
+    speech_hi, rms_hi = ag.is_speech(pcm)
+    assert rms_hi > 0.1
+    assert isinstance(speech_hi, bool)
+
+    # Verify SSIM VideoGate on real bundled demo clip
+    demo = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sample", "demo_clip.avi")
+    cap = cv2.VideoCapture(demo)
+    assert cap.isOpened()
+    vg = VideoGate(cfg)
+    scores = []
+    for _ in range(15):
+        ok, frame = cap.read()
+        if not ok:
+            break
+        _, score = vg.should_keep(frame)
+        scores.append(score)
+    cap.release()
+    assert len(scores) >= 5
+    assert scores[0] == 1.0
+    assert all(0.0 <= s <= 1.0 for s in scores)

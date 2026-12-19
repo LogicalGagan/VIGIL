@@ -246,11 +246,13 @@ class GeminiProvider(BaseProvider):
             "temperature": float(getattr(self.cfg, "temperature", 0.2)),
             "maxOutputTokens": int(getattr(self.cfg, "max_output_tokens", 256)),
         }
-        thinking_level = getattr(self.cfg, "gemini_thinking_level", "")
-        if thinking_level and self.cfg.gemini_model.startswith(("gemini-3", "gemini-4")):
+        model_l = (self.cfg.gemini_model or "").lower()
+        is_gen3_plus = model_l.startswith(("gemini-3", "gemini-4", "gemini-helium"))
+        thinking_level = (getattr(self.cfg, "gemini_thinking_level", "") or "").strip().lower()
+        if thinking_level and thinking_level != "none" and is_gen3_plus:
             gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
-        media_res = getattr(self.cfg, "gemini_media_resolution", "")
-        if media_res and images and self.cfg.gemini_model.startswith(("gemini-3", "gemini-4")):
+        media_res = (getattr(self.cfg, "gemini_media_resolution", "") or "").strip().upper()
+        if media_res and images and is_gen3_plus:
             gen_cfg["mediaResolution"] = media_res
 
         body = {
@@ -277,12 +279,17 @@ class GeminiProvider(BaseProvider):
         if r.status_code >= 400:
             raise ProviderError(f"gemini HTTP {r.status_code}: {r.text[:300]}")
 
-        data = r.json()
+        try:
+            data = r.json()
+        except Exception as e:
+            raise ProviderError(f"gemini returned invalid JSON: {e}") from e
         text = ""
         try:
             cand = data["candidates"][0]
-            text = "".join(p.get("text", "")
-                           for p in cand["content"]["parts"]).strip()
+            cand_parts = cand["content"]["parts"]
+            answer_parts = [p for p in cand_parts if not p.get("thought")]
+            chosen = answer_parts if answer_parts else cand_parts
+            text = "".join(p.get("text", "") for p in chosen).strip()
         except (KeyError, IndexError, TypeError):
             block = (data.get("promptFeedback") or {}).get("blockReason")
             log.warning("unexpected gemini response (block=%s): %s",

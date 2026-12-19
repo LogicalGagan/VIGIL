@@ -55,9 +55,15 @@ class GeminiAdapter(BaseModelAdapter):
             b64_img = base64.b64encode(frame_bytes).decode("ascii")
             parts.append({"inlineData": {"mimeType": "image/jpeg", "data": b64_img}})
 
+        gen_cfg: Dict[str, Any] = {"temperature": 0.2, "maxOutputTokens": 256}
+        if self.model_id.lower().startswith(("gemini-3", "gemini-4", "gemini-helium")):
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+            if frame_bytes:
+                gen_cfg["mediaResolution"] = "MEDIA_RESOLUTION_MEDIUM"
+
         body = {
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 200},
+            "generationConfig": gen_cfg,
         }
         resp = self._client.post(
             self._url,
@@ -71,8 +77,11 @@ class GeminiAdapter(BaseModelAdapter):
         text = ""
         try:
             cand = data["candidates"][0]
-            text = "".join(p.get("text", "") for p in cand["content"]["parts"]).strip()
-        except (KeyError, IndexError):
+            cand_parts = cand["content"]["parts"]
+            answer_parts = [p for p in cand_parts if not p.get("thought")]
+            chosen = answer_parts if answer_parts else cand_parts
+            text = "".join(p.get("text", "") for p in chosen).strip()
+        except (KeyError, IndexError, TypeError):
             pass
 
         usage = data.get("usageMetadata", {}) or {}

@@ -158,6 +158,20 @@ class VideoGate:
         return keep, score
 
 
+class _DirectWebRtcVad:
+    """Thin wrapper over the _webrtcvad C extension when pkg_resources is absent."""
+
+    def __init__(self, mode: int):
+        import _webrtcvad
+        self._mod = _webrtcvad
+        self._vad = _webrtcvad.create()
+        _webrtcvad.init(self._vad)
+        _webrtcvad.set_mode(self._vad, int(mode))
+
+    def is_speech(self, buf: bytes, sample_rate: int) -> bool:
+        return bool(self._mod.process(self._vad, int(sample_rate), buf, len(buf) // 2))
+
+
 class AudioGate:
     """WebRTC VAD wrapper. Also reports RMS, which escalation keys on."""
 
@@ -171,8 +185,11 @@ class AudioGate:
             try:
                 import webrtcvad
                 self._vad = webrtcvad.Vad(cfg.vad_aggressiveness)
-            except ImportError:  # pragma: no cover
-                log.warning("webrtcvad missing; audio gate passes everything")
+            except Exception:
+                try:
+                    self._vad = _DirectWebRtcVad(cfg.vad_aggressiveness)
+                except Exception:  # pragma: no cover
+                    log.warning("webrtcvad missing; audio gate passes everything")
 
         self._expected = int(cfg.audio_sample_rate * 2
                              * (cfg.vad_frame_ms / 1000.0))

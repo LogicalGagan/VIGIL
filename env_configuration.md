@@ -26,7 +26,7 @@ VIGIL reads its configuration from environment variables at startup via `Config.
 | `GEMINI_API_KEY` | empty | Google Gemini API key sent in `x-goog-api-key`. |
 | `GEMINI_MODEL` | `gemini-4-hydrogen` | Gemini model ID for `generateContent`. |
 | `GEMINI_THINKING_LEVEL` | `low` | Gemini 3/4 reasoning depth (`minimal`, `low`, `medium`, `high`, `xhigh`). |
-| `GEMINI_MEDIA_RESOLUTION` | `media_resolution_medium` | Gemini 3/4 image token budget (`media_resolution_low`, `media_resolution_medium`, `media_resolution_high`). |
+| `GEMINI_MEDIA_RESOLUTION` | `MEDIA_RESOLUTION_MEDIUM` | Gemini 3/4 image token budget (`MEDIA_RESOLUTION_LOW`, `MEDIA_RESOLUTION_MEDIUM`, `MEDIA_RESOLUTION_HIGH`). |
 | `OLLAMA_HOST` | `http://localhost:11434` | Base URL for the Ollama server. |
 | `OLLAMA_MODEL` | `qwen2.5vl:7b` | Ollama vision model name. |
 | `OLLAMA_KEEP_ALIVE` | `10m` | How long Ollama keeps the model in memory after a request. |
@@ -66,8 +66,8 @@ VIGIL reads its configuration from environment variables at startup via `Config.
 ### Cloud models (Gemini)
 
 - `gemini-4-hydrogen`: Default general-purpose multimodal model in `Config` and `models_registry.yaml`.
-- `gemini-4-carbon` and `gemini-4-neon`: High-capacity reasoning models configured in `pricing.json`.
-- `gemini-4-live`: Low-latency streaming model listed in `pricing.json`.
+- `gemini-4-carbon`, `gemini-4-neon`, and `gemini-4-argon`: Reasoning models configured in `pricing.json` and `models_registry.yaml`.
+- `gemini-4-live` and `gemini-helium`: Streaming and refreshed models listed in `pricing.json` and `models_registry.yaml`.
 - `gemini-2.5-flash`, `gemini-1.5-flash`, `gemini-1.5-pro`: Legacy models retained in `pricing.json` and `models_registry.yaml` for historical cost comparison.
 
 ### On-premises and edge models

@@ -1424,7 +1424,7 @@
         temperature: $('temperature') ? parseFloat($('temperature').value) : 0.2,
         max_output_tokens: $('maxOutputTokens') ? parseInt($('maxOutputTokens').value, 10) : 256,
         thinking_level: $('thinkingLevel') ? $('thinkingLevel').value : 'low',
-        media_resolution: $('mediaResolution') ? $('mediaResolution').value : 'media_resolution_medium',
+        media_resolution: $('mediaResolution') ? $('mediaResolution').value : 'MEDIA_RESOLUTION_MEDIUM',
         rate_limit_calls: $('rateLimitCalls') ? parseInt($('rateLimitCalls').value, 10) : 12,
         rate_limit_window_s: $('rateLimitWindow') ? parseFloat($('rateLimitWindow').value) : 60,
         max_concurrency: $('maxConcurrency') ? parseInt($('maxConcurrency').value, 10) : 3,
