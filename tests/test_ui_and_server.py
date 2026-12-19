@@ -120,7 +120,9 @@ def test_ui_accessibility_and_idle_img_state():
     for elem_id in expected_labeled_ids:
         assert elem_id in inspector.labels_for, f"missing <label for='{elem_id}'>"
 
-    assert "mockBadge" in inspector.elements_by_id
+    assert "modelBadge" in inspector.elements_by_id
+    assert "mockBadge" not in inspector.elements_by_id
+    assert 'value="gemini"' in html
     assert 'value="vllm"' in html
 
     err_banner = inspector.elements_by_id.get("errBanner", {})

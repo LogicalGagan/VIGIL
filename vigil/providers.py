@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 
@@ -35,8 +36,45 @@ class ProviderError(RuntimeError):
     pass
 
 
+class FatalProviderError(ProviderError):
+    """Non-retryable client/auth error (HTTP 400, 401, 403, 404)."""
+
+
 class RateLimitError(ProviderError):
-    """Raised on HTTP 429 or quota exhaustion so the pipeline can back off."""
+    """Raised on HTTP 429 or transient 5xx so the pipeline can back off."""
+
+    def __init__(self, message: str, retry_after_s: float | None = None):
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
+def _parse_retry_after(resp) -> float | None:
+    """Extract Retry-After seconds from HTTP headers or Gemini error details."""
+    raw = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+    if raw:
+        try:
+            return max(float(raw.strip()), 0.0)
+        except ValueError:
+            pass
+    try:
+        data = resp.json()
+        details = data.get("error", {}).get("details", [])
+        for item in details:
+            delay = item.get("retryDelay")
+            if isinstance(delay, str):
+                m = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)s\s*$", delay)
+                if m:
+                    return max(float(m.group(1)), 0.0)
+    except Exception:
+        pass
+    return None
+
+
+def _make_async_client(timeout_s: float):
+    import httpx
+    timeout = httpx.Timeout(float(timeout_s), connect=10.0)
+    limits = httpx.Limits(max_keepalive_connections=10, max_connections=20)
+    return httpx.AsyncClient(timeout=timeout, limits=limits)
 
 
 class BaseProvider:
@@ -137,26 +175,39 @@ class OllamaProvider(BaseProvider):
     name = "ollama"
 
     def __init__(self, cfg):
-        import httpx
         self.cfg = cfg
-        self._client = httpx.AsyncClient(timeout=cfg.request_timeout_s)
+        self._client = _make_async_client(cfg.request_timeout_s)
 
     async def describe(self, prompt: str, images: list[str]) -> Completion:
+        import httpx
         t0 = time.monotonic()
         payload = {
             "model": self.cfg.ollama_model,
             "prompt": prompt,
             "stream": False,
+            "keep_alive": getattr(self.cfg, "ollama_keep_alive", "10m"),
+            "options": {
+                "temperature": float(getattr(self.cfg, "temperature", 0.2)),
+                "num_predict": int(getattr(self.cfg, "max_output_tokens", 256)),
+                "num_ctx": int(getattr(self.cfg, "ollama_num_ctx", 4096)),
+            },
         }
         if images:
             payload["images"] = images
         url = f"{self.cfg.ollama_host.rstrip('/')}/api/generate"
         try:
             r = await self._client.post(url, json=payload)
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"ollama timeout: {e}") from e
         except Exception as e:
             raise ProviderError(f"ollama unreachable: {e}") from e
-        if r.status_code == 429:
-            raise RateLimitError("ollama returned 429")
+        if r.status_code in (429, 500, 502, 503, 504):
+            raise RateLimitError(
+                f"ollama HTTP {r.status_code}",
+                retry_after_s=_parse_retry_after(r),
+            )
+        if r.status_code in (400, 401, 403, 404):
+            raise FatalProviderError(f"ollama HTTP {r.status_code}: {r.text[:200]}")
         if r.status_code >= 400:
             raise ProviderError(f"ollama HTTP {r.status_code}: {r.text[:200]}")
         data = r.json()
@@ -177,34 +228,52 @@ class GeminiProvider(BaseProvider):
     def __init__(self, cfg):
         if not cfg.gemini_api_key:
             raise ProviderError("GEMINI_API_KEY is not set")
-        import httpx
         self.cfg = cfg
-        self._client = httpx.AsyncClient(timeout=cfg.request_timeout_s)
+        self._client = _make_async_client(cfg.request_timeout_s)
         self._url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
             f"{cfg.gemini_model}:generateContent"
         )
 
     async def describe(self, prompt: str, images: list[str]) -> Completion:
+        import httpx
         t0 = time.monotonic()
         parts: list[dict] = [{"text": prompt}]
         for b64 in images:
             parts.append({"inlineData": {"mimeType": "image/jpeg",
                                          "data": b64}})
+        gen_cfg: dict = {
+            "temperature": float(getattr(self.cfg, "temperature", 0.2)),
+            "maxOutputTokens": int(getattr(self.cfg, "max_output_tokens", 256)),
+        }
+        thinking_level = getattr(self.cfg, "gemini_thinking_level", "")
+        if thinking_level and self.cfg.gemini_model.startswith(("gemini-3", "gemini-4")):
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
+        media_res = getattr(self.cfg, "gemini_media_resolution", "")
+        if media_res and images and self.cfg.gemini_model.startswith(("gemini-3", "gemini-4")):
+            gen_cfg["mediaResolution"] = media_res
+
         body = {
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 200},
+            "generationConfig": gen_cfg,
         }
         try:
             r = await self._client.post(
                 self._url, json=body,
                 headers={"x-goog-api-key": self.cfg.gemini_api_key},
             )
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"gemini timeout: {e}") from e
         except Exception as e:
             raise ProviderError(f"gemini unreachable: {e}") from e
 
-        if r.status_code in (429, 503):
-            raise RateLimitError(f"gemini HTTP {r.status_code}")
+        if r.status_code in (429, 500, 502, 503, 504):
+            raise RateLimitError(
+                f"gemini HTTP {r.status_code}",
+                retry_after_s=_parse_retry_after(r),
+            )
+        if r.status_code in (400, 401, 403, 404):
+            raise FatalProviderError(f"gemini HTTP {r.status_code}: {r.text[:300]}")
         if r.status_code >= 400:
             raise ProviderError(f"gemini HTTP {r.status_code}: {r.text[:300]}")
 
@@ -214,9 +283,10 @@ class GeminiProvider(BaseProvider):
             cand = data["candidates"][0]
             text = "".join(p.get("text", "")
                            for p in cand["content"]["parts"]).strip()
-        except (KeyError, IndexError):
-            log.warning("unexpected gemini response: %s",
-                        json.dumps(data)[:300])
+        except (KeyError, IndexError, TypeError):
+            block = (data.get("promptFeedback") or {}).get("blockReason")
+            log.warning("unexpected gemini response (block=%s): %s",
+                        block, json.dumps(data)[:300])
         usage = data.get("usageMetadata", {}) or {}
         return Completion(
             text=text,
@@ -235,12 +305,12 @@ class VllmProvider(BaseProvider):
     name = "vllm"
 
     def __init__(self, cfg):
-        import httpx
         self.cfg = cfg
-        self._client = httpx.AsyncClient(timeout=cfg.request_timeout_s)
+        self._client = _make_async_client(cfg.request_timeout_s)
         self._url = f"{cfg.vllm_endpoint.rstrip('/')}/chat/completions"
 
     async def describe(self, prompt: str, images: list[str]) -> Completion:
+        import httpx
         t0 = time.monotonic()
         content: list[dict] = [{"type": "text", "text": prompt}]
         for b64 in images:
@@ -251,15 +321,23 @@ class VllmProvider(BaseProvider):
         payload = {
             "model": self.cfg.vllm_model,
             "messages": [{"role": "user", "content": content}],
-            "max_tokens": 256,
+            "temperature": float(getattr(self.cfg, "temperature", 0.2)),
+            "max_tokens": int(getattr(self.cfg, "max_output_tokens", 256)),
         }
         headers = {"Authorization": f"Bearer {self.cfg.vllm_api_key}"}
         try:
             r = await self._client.post(self._url, json=payload, headers=headers)
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"vllm timeout: {e}") from e
         except Exception as e:
             raise ProviderError(f"vllm unreachable: {e}") from e
-        if r.status_code in (429, 503):
-            raise RateLimitError(f"vllm HTTP {r.status_code}")
+        if r.status_code in (429, 500, 502, 503, 504):
+            raise RateLimitError(
+                f"vllm HTTP {r.status_code}",
+                retry_after_s=_parse_retry_after(r),
+            )
+        if r.status_code in (400, 401, 403, 404):
+            raise FatalProviderError(f"vllm HTTP {r.status_code}: {r.text[:300]}")
         if r.status_code >= 400:
             raise ProviderError(f"vllm HTTP {r.status_code}: {r.text[:300]}")
 
@@ -290,8 +368,10 @@ def make_provider(cfg) -> BaseProvider:
     if name == "vllm":
         return VllmProvider(cfg)
     if name == "mock":
-        allow_mock = os.environ.get("VIGIL_ALLOW_MOCK", "true").strip().lower() in ("1", "true", "yes")
+        env = os.environ.get("VIGIL_ENV", "").strip().lower()
+        default_allow = "false" if env == "production" else "true"
+        allow_mock = os.environ.get("VIGIL_ALLOW_MOCK", default_allow).strip().lower() in ("1", "true", "yes")
         if not allow_mock:
-            raise ProviderError("mock provider is disabled when VIGIL_ALLOW_MOCK=false")
+            raise ProviderError("mock provider is disabled in production or when VIGIL_ALLOW_MOCK=false")
         return MockProvider(cfg)
     raise ProviderError(f"unknown provider: {cfg.provider}")

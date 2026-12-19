@@ -19,6 +19,7 @@ import asyncio
 import logging
 import os
 import queue as _queue
+import random
 import time
 from typing import Callable
 
@@ -27,7 +28,7 @@ from .config import Config
 from .gate import AudioGate, GateStats, VideoGate
 from .memory import make_memory
 from .metrics import CsvLogger, RateLimiter, RunMetrics, write_manifest
-from .providers import ProviderError, RateLimitError, make_provider
+from .providers import FatalProviderError, ProviderError, RateLimitError, make_provider
 from .source import StreamSource
 
 log = logging.getLogger("vigil.pipeline")
@@ -55,20 +56,24 @@ class Pipeline:
         self.limiter = RateLimiter(self.cfg.rate_limit_calls,
                                    self.cfg.rate_limit_window_s)
 
-        self.source = StreamSource(url, self.cfg, with_audio=with_audio)
+        self.source = StreamSource(url, self.cfg, with_audio=with_audio,
+                                   on_error=self._on_source_error)
         self.queue: asyncio.Queue = asyncio.Queue(
             maxsize=self.cfg.queue_maxsize)
 
         self._subs: list[Subscriber] = []
         self._tasks: list[asyncio.Task] = []
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._running = False
         self._stopping = False
         self._csv: CsvLogger | None = None
         self._tokens_cum = 0
         self._memory_lock = asyncio.Lock()
+        self._circuit_lock = asyncio.Lock()
         self._consecutive_failures = 0
         self._circuit_open_until = 0.0
         self._circuit_open = False
+        self._circuit_half_open_in_flight = False
 
         # Run-tracking state for collapsed observable events
         self._drop_run: dict | None = None
@@ -142,11 +147,39 @@ class Pipeline:
                 self.unsubscribe(fn)
 
     # -- status -----------------------------------------------------------
+    def _on_source_error(self, msg: str) -> None:
+        if self._loop and not self._loop.is_closed():
+            def _notify_and_stop():
+                self._emit({"type": "error", "error": msg, "cost": "free"})
+                if self._running and not self._stopping:
+                    asyncio.create_task(self.stop())
+            self._loop.call_soon_threadsafe(_notify_and_stop)
+
+    def _active_model(self) -> str:
+        p = (self.provider.name or "gemini").lower()
+        if p == "gemini":
+            return self.cfg.gemini_model
+        if p == "ollama":
+            return self.cfg.ollama_model
+        if p == "vllm":
+            return self.cfg.vllm_model
+        return self.cfg.gemini_model
+
     def status(self) -> dict:
         return {
             "running": self._running,
             "url": self.url,
             "provider": self.provider.name,
+            "model": self._active_model(),
+            "temperature": self.cfg.temperature,
+            "max_output_tokens": self.cfg.max_output_tokens,
+            "thinking_level": self.cfg.gemini_thinking_level,
+            "media_resolution": self.cfg.gemini_media_resolution,
+            "rate_limit_calls": self.cfg.rate_limit_calls,
+            "rate_limit_window_s": self.cfg.rate_limit_window_s,
+            "max_concurrency": self.cfg.max_concurrency,
+            "circuit_open": self._circuit_open,
+            "consecutive_failures": self._consecutive_failures,
             "tau": round(self.video_gate.tau, 4),
             "escalated": self.escalator.active,
             "queue_depth": self.queue.qsize(),
@@ -162,6 +195,7 @@ class Pipeline:
     async def start(self) -> None:
         if self._running:
             return
+        self._loop = asyncio.get_running_loop()
         self._running = True
         self._stopping = False
 
@@ -357,8 +391,12 @@ class Pipeline:
                     await asyncio.sleep(0.05)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             log.exception("feeder crashed")
+            self._emit({"type": "error", "error": f"feeder_crashed: {exc}",
+                        "cost": "free"})
+            if not self._stopping:
+                asyncio.create_task(self.stop())
         finally:
             self._flush_drop_run()
             self._flush_speech_run()
@@ -391,6 +429,9 @@ class Pipeline:
     async def _worker(self, wid: int) -> None:
         try:
             while not self._stopping:
+                if self._circuit_open and time.monotonic() < self._circuit_open_until:
+                    await asyncio.sleep(0.2)
+                    continue
                 chunk = await self.queue.get()
                 try:
                     await self._process(chunk)
@@ -408,13 +449,24 @@ class Pipeline:
 
     async def _process(self, chunk) -> None:
         depth = self.queue.qsize()
-        now = time.monotonic()
-        if self._circuit_open and now < self._circuit_open_until:
-            self.metrics.errors += 1
-            self._log_row(chunk, None, depth, 0, "circuit_open")
-            self._emit({"type": "error", "chunk": chunk.index,
-                        "error": "circuit_open", "cost": "free"})
-            return
+        is_half_open_probe = False
+        async with self._circuit_lock:
+            now = time.monotonic()
+            if self._circuit_open:
+                if now < self._circuit_open_until:
+                    self.metrics.errors += 1
+                    self._log_row(chunk, None, depth, 0, "circuit_open")
+                    self._emit({"type": "error", "chunk": chunk.index,
+                                "error": "circuit_open", "cost": "free"})
+                    return
+                if self._circuit_half_open_in_flight:
+                    self.metrics.errors += 1
+                    self._log_row(chunk, None, depth, 0, "circuit_open")
+                    self._emit({"type": "error", "chunk": chunk.index,
+                                "error": "circuit_open", "cost": "free"})
+                    return
+                self._circuit_half_open_in_flight = True
+                is_half_open_probe = True
 
         async with self._memory_lock:
             prompt = self.memory.build_prompt(chunk)
@@ -435,45 +487,57 @@ class Pipeline:
             try:
                 completion = await self.provider.describe(prompt, images)
                 break
+            except FatalProviderError as e:
+                last_error = str(e)
+                log.error("non-retryable provider error: %s", e)
+                break
             except RateLimitError as e:
                 self.metrics.rate_limit_faults += 1
                 last_error = str(e)
                 retries += 1
-                backoff = min(2 ** attempt, 30) + 0.5
+                base_backoff = min(2 ** attempt, 30)
+                if e.retry_after_s is not None:
+                    base_backoff = max(base_backoff, e.retry_after_s)
+                backoff = base_backoff + random.uniform(0.1, 0.75)
                 log.warning("rate limited (%s); backing off %.1fs",
                             e, backoff)
                 await asyncio.sleep(backoff)
             except ProviderError as e:
                 last_error = str(e)
                 retries += 1
-                await asyncio.sleep(min(2 ** attempt, 10))
+                await asyncio.sleep(min(2 ** attempt, 10) + random.uniform(0.05, 0.4))
 
         if completion is None:
             self.metrics.errors += 1
             self.metrics.retries += retries
-            self._consecutive_failures += 1
-            if (not self._circuit_open
-                    and self._consecutive_failures >= self.cfg.circuit_breaker_threshold):
-                self._circuit_open = True
-                self._circuit_open_until = (
-                    time.monotonic() + self.cfg.circuit_breaker_cooldown_s
-                )
-                log.error("circuit breaker opened after %d failures",
-                          self._consecutive_failures)
-                self._emit({
-                    "type": "degraded",
-                    "consecutive_failures": self._consecutive_failures,
-                    "cooldown_s": self.cfg.circuit_breaker_cooldown_s,
-                    "cost": "free",
-                })
+            async with self._circuit_lock:
+                self._circuit_half_open_in_flight = False
+                self._consecutive_failures += 1
+                if (is_half_open_probe
+                        or (not self._circuit_open
+                            and self._consecutive_failures >= self.cfg.circuit_breaker_threshold)):
+                    self._circuit_open = True
+                    self._circuit_open_until = (
+                        time.monotonic() + self.cfg.circuit_breaker_cooldown_s
+                    )
+                    log.error("circuit breaker opened after %d failures",
+                              self._consecutive_failures)
+                    self._emit({
+                        "type": "degraded",
+                        "consecutive_failures": self._consecutive_failures,
+                        "cooldown_s": self.cfg.circuit_breaker_cooldown_s,
+                        "cost": "free",
+                    })
             self._log_row(chunk, None, depth, retries, last_error)
             self._emit({"type": "error", "chunk": chunk.index,
                         "error": last_error, "cost": "free"})
             return
 
-        self._consecutive_failures = 0
-        self._circuit_open = False
-        self._circuit_open_until = 0.0
+        async with self._circuit_lock:
+            self._consecutive_failures = 0
+            self._circuit_open = False
+            self._circuit_open_until = 0.0
+            self._circuit_half_open_in_flight = False
 
         description = completion.text or "(no description returned)"
         async with self._memory_lock:

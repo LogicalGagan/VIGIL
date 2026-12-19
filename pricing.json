@@ -1,4 +1,20 @@
 {
+  "gemini-4-hydrogen": {
+    "input_per_million": 0.10,
+    "output_per_million": 0.40
+  },
+  "gemini-4-carbon": {
+    "input_per_million": 1.25,
+    "output_per_million": 5.00
+  },
+  "gemini-4-neon": {
+    "input_per_million": 1.25,
+    "output_per_million": 5.00
+  },
+  "gemini-4-live": {
+    "input_per_million": 0.10,
+    "output_per_million": 0.40
+  },
   "gemini-2.5-flash": {
     "input_per_million": 0.075,
     "output_per_million": 0.30
@@ -12,8 +28,8 @@
     "output_per_million": 5.00
   },
   "default": {
-    "input_per_million": 0.075,
-    "output_per_million": 0.30
+    "input_per_million": 0.10,
+    "output_per_million": 0.40
   },
   "usd_to_inr": 86.0
 }

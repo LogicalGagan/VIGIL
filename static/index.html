@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>VIGIL — Live Video Perception &amp; Scene Understanding</title>
+<title>VIGIL</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/styles.css?v=5">
 </head>
 <body>
 
@@ -20,19 +20,15 @@
       </svg>
     </div>
     <div class="brand-text">
-      <h1>VIGIL <span>INTELLIGENCE</span></h1>
-      <p>Continuous Vision &amp; Acoustic Scene Understanding Hub</p>
+      <h1>VIGIL</h1>
     </div>
   </div>
 
   <div class="header-badges">
-    <div id="mockBadge" class="mock-pill" title="Simulated computer-vision descriptions (zero API cost)">
-      MOCK CV
-    </div>
-    <div id="escalationBadge" class="escalation-pill" title="Audio escalation active">
-      ESCALATED
-    </div>
-    <div id="wsPill" class="ws-pill reconnecting" title="WebSocket connection status">
+    <div id="modelBadge" class="model-pill" title="Active provider and model">gemini/gemini-4-hydrogen</div>
+    <div id="escalationBadge" class="escalation-pill" title="Audio escalation active">ESCALATED</div>
+    <div id="circuitBadge" class="circuit-pill" title="Provider circuit breaker">CB: OK</div>
+    <div id="wsPill" class="ws-pill reconnecting" title="WebSocket state">
       <span class="ws-indicator"></span>
       <span id="wsText">CONNECTING</span>
     </div>
@@ -42,51 +38,49 @@
     </div>
     <span id="runIdBadge" class="run-id-badge" title="Active run ID"></span>
     <div id="elapsedTimer" class="clock" title="Elapsed stream time">00:00:00</div>
-    <button id="btnBackendSettings" class="icon-btn" type="button" aria-label="Backend connection settings" aria-expanded="false" title="Backend connection settings">
+    <button id="btnThemeToggle" class="icon-btn theme-btn" type="button" aria-label="Switch color theme" title="Switch theme">Light</button>
+    <button id="btnBackendSettings" class="icon-btn" type="button" aria-label="Backend settings" aria-expanded="false" title="Backend settings">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
     </button>
   </div>
 </header>
 
-<!-- Backend Connection Popover -->
 <div id="backendModal" class="backend-modal" role="dialog" aria-labelledby="backendModalTitle" aria-modal="false">
-  <h2 id="backendModalTitle">Backend Server URL</h2>
-  <p>Leave blank to use the current origin. Set a full base URL (for example, <code>https://api.example.com</code>) when hosting the UI separately.</p>
+  <h2 id="backendModalTitle">Backend server</h2>
+  <p>Leave blank for same origin.</p>
   <label for="backendUrlInput" class="sr-only">Backend server URL</label>
-  <input type="text" id="backendUrlInput" placeholder="https://your-vigil-server.example.com" spellcheck="false">
+  <input type="text" id="backendUrlInput" placeholder="https://your-server.example.com" spellcheck="false">
   <label for="apiTokenInput" class="sr-only">Server API token</label>
   <input type="password" id="apiTokenInput" placeholder="Optional API bearer token" spellcheck="false">
   <div id="backendTestStatus" class="backend-test-status" aria-live="polite"></div>
   <div class="backend-modal-actions">
-    <button type="button" id="btnTestBackend" class="btn btn-secondary btn-sm">Test Connection</button>
+    <button type="button" id="btnTestBackend" class="btn btn-secondary btn-sm">Test</button>
     <button type="button" id="btnResetBackend" class="btn btn-secondary btn-sm">Reset</button>
-    <button type="button" id="btnSaveBackend" class="btn btn-primary btn-sm">Save &amp; Reconnect</button>
+    <button type="button" id="btnSaveBackend" class="btn btn-primary btn-sm">Save</button>
   </div>
 </div>
 
 <div class="app-shell">
-  <!-- Left Navigation Rail -->
   <nav class="nav-rail" aria-label="Dashboard views">
     <button class="nav-item active" type="button" data-view="live" aria-current="page">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-      <span>Live Monitor</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+      <span>Live</span>
     </button>
     <button class="nav-item" type="button" data-view="telemetry">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
-      <span>Cost &amp; Telemetry</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+      <span>Telemetry</span>
     </button>
     <button class="nav-item" type="button" data-view="runs">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-      <span>Run History</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+      <span>Runs</span>
     </button>
     <button class="nav-item" type="button" data-view="config">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-      <span>Models &amp; Config</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+      <span>Config</span>
     </button>
   </nav>
 
   <main class="workspace">
-    <!-- Persistent Top Command Bar -->
     <section id="controlCard" class="card control-card" aria-label="Stream controls">
       <div class="url-input-row">
         <div class="input-wrapper">
@@ -94,56 +88,26 @@
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
           </svg>
-          <label for="url" class="sr-only">Video stream URL or local file path</label>
+          <label for="url" class="sr-only">Stream URL or file path</label>
           <input id="url" type="text" spellcheck="false"
-                 placeholder="Enter YouTube live URL, HLS/RTSP stream, local path, or drop a video file..."
+                 placeholder="Stream URL, local path, or drop a video file"
                  value="https://www.youtube.com/live/EO_1LWqsCNE">
-          <button id="btnClearUrl" class="clear-input-btn" type="button" aria-label="Clear stream URL" title="Clear URL">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          <button id="btnClearUrl" class="clear-input-btn" type="button" aria-label="Clear URL" title="Clear">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
 
         <input id="fileUpload" type="file" accept="video/*,.avi,.mp4,.mkv,.mov,.webm" class="sr-only">
-        <button id="btnUpload" class="btn btn-secondary" type="button" title="Upload a local video file to the server">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-          Upload
-        </button>
+        <button id="btnUpload" class="btn btn-secondary" type="button" title="Upload video">Upload</button>
+        <button id="btnStart" class="btn btn-primary" type="button">Start</button>
+        <button id="btnStop" class="btn btn-stop" type="button" disabled>Stop</button>
 
-        <button id="btnStart" class="btn btn-primary" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-          Start Stream
-        </button>
-        <button id="btnStop" class="btn btn-stop" type="button" disabled>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
-          Stop
-        </button>
-      </div>
-
-      <div class="presets-row">
         <div class="presets-list">
-          <span class="preset-label">Quick Presets:</span>
-          <button class="preset-btn active" type="button" data-url="https://www.youtube.com/live/EO_1LWqsCNE">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="#ef4444" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-            YouTube Live Stream
-          </button>
-          <button class="preset-btn" type="button" data-url="sample/demo_clip.avi">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18"></rect></svg>
-            Bundled Demo Clip
-          </button>
-          <button class="preset-btn" type="button" data-url="0">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
-            USB Webcam (0)
-          </button>
-        </div>
-
-        <div class="command-actions">
-          <button id="btnGridMode" class="icon-btn" type="button" aria-pressed="false" title="Toggle 2x2 camera grid view">
-            Grid
-          </button>
-          <button id="btnToggleSettings" class="icon-btn" type="button" aria-expanded="false" aria-controls="settingsDrawer">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-            Pipeline Settings
-          </button>
+          <button class="preset-btn active" type="button" data-url="https://www.youtube.com/live/EO_1LWqsCNE">YouTube</button>
+          <button class="preset-btn" type="button" data-url="sample/demo_clip.avi">Demo</button>
+          <button class="preset-btn" type="button" data-url="0">Webcam</button>
+          <button id="btnGridMode" class="icon-btn" type="button" aria-pressed="false" title="Toggle presets grid">Grid</button>
+          <button id="btnToggleSettings" class="icon-btn" type="button" aria-expanded="false" aria-controls="view-config">Settings</button>
         </div>
       </div>
 
@@ -153,175 +117,132 @@
       </div>
     </section>
 
-    <!-- VIEW 1: LIVE MONITOR -->
+    <!-- VIEW 1: LIVE -->
     <section id="view-live" class="dashboard-view active" aria-label="Live monitor">
-      <!-- Optional 2x2 Camera Grid -->
       <div id="cameraGrid" class="camera-grid" hidden>
         <div class="card camera-tile active-tile">
-          <div class="camera-tile-head">
-            <span>Primary Active Stream</span>
-            <span id="gridPrimaryState" class="chip-mini">IDLE</span>
-          </div>
+          <div class="camera-tile-head"><span>Active</span><span id="gridPrimaryState" class="chip-mini">IDLE</span></div>
           <div class="camera-tile-body">
-            <div class="camera-tile-meta" id="gridPrimaryUrl">No active stream</div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btnFocusPrimary">Focus Stream</button>
+            <div class="camera-tile-meta" id="gridPrimaryUrl">None</div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnFocusPrimary">Focus</button>
           </div>
         </div>
         <div class="card camera-tile">
-          <div class="camera-tile-head"><span>YouTube Live Preset</span><span class="chip-mini">READY</span></div>
+          <div class="camera-tile-head"><span>YouTube</span><span class="chip-mini">LIVE</span></div>
           <div class="camera-tile-body">
-            <div class="camera-tile-meta">https://www.youtube.com/live/EO_1LWqsCNE</div>
-            <button type="button" class="btn btn-secondary btn-sm grid-launch-btn" data-url="https://www.youtube.com/live/EO_1LWqsCNE">Switch &amp; Start</button>
+            <div class="camera-tile-meta">EO_1LWqsCNE</div>
+            <button type="button" class="btn btn-secondary btn-sm grid-launch-btn" data-url="https://www.youtube.com/live/EO_1LWqsCNE">Start</button>
           </div>
         </div>
         <div class="card camera-tile">
-          <div class="camera-tile-head"><span>Bundled Demo Clip</span><span class="chip-mini">LOCAL</span></div>
+          <div class="camera-tile-head"><span>Demo</span><span class="chip-mini">FILE</span></div>
           <div class="camera-tile-body">
             <div class="camera-tile-meta">sample/demo_clip.avi</div>
-            <button type="button" class="btn btn-secondary btn-sm grid-launch-btn" data-url="sample/demo_clip.avi">Switch &amp; Start</button>
+            <button type="button" class="btn btn-secondary btn-sm grid-launch-btn" data-url="sample/demo_clip.avi">Start</button>
           </div>
         </div>
         <div class="card camera-tile">
-          <div class="camera-tile-head"><span>USB Webcam (0)</span><span class="chip-mini">DEVICE</span></div>
+          <div class="camera-tile-head"><span>Webcam</span><span class="chip-mini">CAM 0</span></div>
           <div class="camera-tile-body">
-            <div class="camera-tile-meta">Device index 0</div>
-            <button type="button" class="btn btn-secondary btn-sm grid-launch-btn" data-url="0">Switch &amp; Start</button>
+            <div class="camera-tile-meta">Device 0</div>
+            <button type="button" class="btn btn-secondary btn-sm grid-launch-btn" data-url="0">Start</button>
           </div>
         </div>
       </div>
 
       <div class="grid-layout">
-        <!-- Left Column: Video, Filmstrip, Interpretation, Waveforms -->
         <div class="left-col">
-          <div class="card" style="padding: 10px;">
+          <div class="card video-card">
             <div class="video-viewport" id="viewport">
               <div id="streamBadgeOverlay" class="stream-badge-overlay">
                 <span class="red-dot"></span>
-                <span id="streamTypeTag">STANDBY</span>
+                <span id="streamTypeTag">IDLE</span>
               </div>
 
-              <div id="videoContainer" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
+              <div id="videoContainer" class="video-container">
                 <img id="liveFeedImg" class="live-video-img" alt="Live stream video feed">
-
                 <div class="stream-placeholder" id="placeholder">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18"></rect><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"></path></svg>
-                  <p id="placeholderText">Select a stream or upload a video to begin</p>
+                  <p id="placeholderText">Select a source to begin</p>
                 </div>
               </div>
 
               <div id="viewportCaption" class="viewport-caption" aria-live="polite"></div>
 
               <div class="video-controls-overlay">
-                <button class="icon-btn" id="btnToggleCaptions" type="button" aria-label="Toggle live captions on video" aria-pressed="false" title="Toggle Video Captions">CC</button>
-                <button class="icon-btn" id="btnAspectFit" type="button" aria-label="Toggle aspect fit mode" aria-pressed="false" title="Toggle Fit / Fill">Fit</button>
-                <button class="icon-btn" id="btnSnapshot" type="button" aria-label="Save frame snapshot" title="Save Snapshot">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-                </button>
-                <button class="icon-btn" id="btnRefreshFeed" type="button" aria-label="Reload video feed" title="Reload Video Feed">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
-                </button>
-                <button class="icon-btn" id="btnFullscreen" type="button" aria-label="Toggle fullscreen view" title="Fullscreen View">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
-                </button>
+                <button class="icon-btn" id="btnToggleCaptions" type="button" aria-label="Toggle captions" aria-pressed="false">CC</button>
+                <button class="icon-btn" id="btnAspectFit" type="button" aria-label="Toggle fit" aria-pressed="false">Fit</button>
+                <button class="icon-btn" id="btnSnapshot" type="button" aria-label="Save snapshot">Snap</button>
+                <button class="icon-btn" id="btnRefreshFeed" type="button" aria-label="Reload feed">Reload</button>
+                <button class="icon-btn" id="btnFullscreen" type="button" aria-label="Fullscreen">Full</button>
               </div>
             </div>
           </div>
 
-          <!-- Kept-Frame Filmstrip -->
           <div class="card filmstrip-card" id="filmstripCard">
             <div class="filmstrip-header">
-              <span>Kept-Frame Filmstrip</span>
-              <span id="filmstripCount" class="filmstrip-sub">0 keyframes</span>
+              <span>Keyframes</span>
+              <span id="filmstripCount" class="filmstrip-sub">0</span>
             </div>
             <div id="filmstripList" class="filmstrip-list">
-              <div class="filmstrip-empty">Kept keyframes appear here during active runs.</div>
+              <div class="filmstrip-empty">Kept frames appear here.</div>
             </div>
           </div>
 
-          <!-- Current Scene Interpretation -->
           <div class="current-interpretation-card">
             <div class="ci-header">
-              <span>Current Scene Interpretation</span>
+              <span>Scene</span>
               <div class="ci-meta">
                 <span id="ciMeta"></span>
                 <span id="ciTimestamp">00:00</span>
-                <button id="btnPrevDesc" class="icon-btn" type="button" aria-label="Previous interpretation" title="Previous" disabled>&lsaquo;</button>
-                <button id="btnNextDesc" class="icon-btn" type="button" aria-label="Next interpretation" title="Next" disabled>&rsaquo;</button>
-                <button id="btnCopyDesc" class="icon-btn" type="button" aria-label="Copy current interpretation" title="Copy">Copy</button>
+                <button id="btnPrevDesc" class="icon-btn" type="button" aria-label="Previous" disabled>&lsaquo;</button>
+                <button id="btnNextDesc" class="icon-btn" type="button" aria-label="Next" disabled>&rsaquo;</button>
+                <button id="btnCopyDesc" class="icon-btn" type="button" aria-label="Copy">Copy</button>
               </div>
             </div>
-            <div class="ci-body" id="ciBody" aria-live="polite">
-              Start a stream to see live scene descriptions.
-            </div>
+            <div class="ci-body" id="ciBody" aria-live="polite">Waiting for stream.</div>
           </div>
 
-          <!-- Synchronized SSIM + Audio RMS Waveforms -->
           <div class="card chart-card" id="chartCard">
             <div class="chart-header">
-              <div class="chart-title">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
-                Vision Similarity (SSIM) &amp; Audio RMS
-              </div>
+              <div class="chart-title">SSIM &amp; Audio RMS</div>
               <div class="chart-legend">
-                <div class="legend-item"><span class="legend-color" style="background:#10b981;border-radius:50%;"></span> Kept</div>
-                <div class="legend-item"><span class="legend-color" style="border:1.5px solid #f43f5e;border-radius:50%;"></span> Dropped</div>
-                <div class="legend-item"><span class="legend-color" style="background:#38bdf8;"></span> Threshold (τ)</div>
-                <div class="legend-item"><span class="legend-color" style="background:#fbbf24;"></span> Audio RMS</div>
+                <div class="legend-item"><span class="legend-color legend-kept"></span> Kept</div>
+                <div class="legend-item"><span class="legend-color legend-drop"></span> Dropped</div>
+                <div class="legend-item"><span class="legend-color legend-tau"></span> Tau</div>
+                <div class="legend-item"><span class="legend-color legend-rms"></span> RMS</div>
               </div>
             </div>
             <div class="chart-canvas-wrap">
-              <canvas id="ssimChart" aria-label="SSIM frame similarity chart"></canvas>
+              <canvas id="ssimChart" aria-label="SSIM chart"></canvas>
               <div id="chartTooltip" class="chart-tooltip"></div>
             </div>
             <div class="audio-canvas-wrap">
-              <canvas id="audioChart" aria-label="Audio RMS and VAD waveform"></canvas>
+              <canvas id="audioChart" aria-label="Audio RMS chart"></canvas>
             </div>
-            <div class="retention-bar-wrapper" title="Frame Retention %">
+            <div class="retention-bar-wrapper" title="Frame retention">
               <div id="retentionBar" class="retention-bar-fill"></div>
             </div>
           </div>
         </div>
 
-        <!-- Right Column: Perception Feed -->
         <div class="right-col">
           <div class="card timeline-card">
             <div class="timeline-header">
-              <div class="timeline-title">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-                Perception Feed
-              </div>
+              <div class="timeline-title">Events</div>
               <div class="timeline-actions">
-                <label for="filterInput" class="sr-only">Filter timeline events</label>
-                <input type="text" id="filterInput" class="timeline-search" placeholder="Filter events (/)...">
-                <button id="btnAutoScroll" class="icon-btn active" type="button" aria-pressed="true" title="Toggle Auto Scroll">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M19 12l-7 7-7-7"></path></svg>
-                  Auto
-                </button>
-                <button id="btnExportJson" class="icon-btn" type="button" title="Export feed as JSON">JSON</button>
-                <button id="btnExportCsv" class="icon-btn" type="button" title="Export feed as CSV">CSV</button>
-                <button id="btnClearTimeline" class="icon-btn" type="button" aria-label="Clear feed" title="Clear Feed">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                </button>
+                <label for="filterInput" class="sr-only">Filter events</label>
+                <input type="text" id="filterInput" class="timeline-search" placeholder="Filter (/)">
+                <button id="btnAutoScroll" class="icon-btn active" type="button" aria-pressed="true">Auto</button>
+                <button id="btnExportJson" class="icon-btn" type="button">JSON</button>
+                <button id="btnExportCsv" class="icon-btn" type="button">CSV</button>
+                <button id="btnClearTimeline" class="icon-btn" type="button" aria-label="Clear feed">Clear</button>
               </div>
             </div>
 
             <div class="counter-strip">
-              <div class="counter-item">
-                <span class="counter-dot free"></span>
-                <span class="counter-label">Free:</span>
-                <span class="counter-val" id="cntFree">0</span>
-              </div>
-              <div class="counter-divider">/</div>
-              <div class="counter-item">
-                <span class="counter-dot billed"></span>
-                <span class="counter-label">Billed:</span>
-                <span class="counter-val" id="cntBilled">0</span>
-              </div>
-              <div class="counter-divider">&bull;</div>
-              <div class="counter-item">
-                <span class="counter-label">Free Ratio:</span>
-                <span class="counter-val" id="cntRatio">100%</span>
-              </div>
+              <div class="counter-item"><span class="counter-dot free"></span>Free: <span class="counter-val" id="cntFree">0</span></div>
+              <div class="counter-item"><span class="counter-dot billed"></span>Billed: <span class="counter-val" id="cntBilled">0</span></div>
+              <div class="counter-item">Free ratio: <span class="counter-val" id="cntRatio">100%</span></div>
             </div>
 
             <div class="filter-chips" id="filterChips">
@@ -335,51 +256,54 @@
 
             <div class="timeline-feed-wrap">
               <ul id="timelineFeed" class="timeline-feed">
-                <li class="timeline-empty" id="emptyPlaceholder">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                  <div>Awaiting video stream analysis...</div>
-                </li>
+                <li class="timeline-empty" id="emptyPlaceholder"><div>No events yet.</div></li>
               </ul>
-              <button id="btnJumpLatest" class="jump-latest-btn" type="button">Jump to latest</button>
+              <button id="btnJumpLatest" class="jump-latest-btn" type="button">Latest</button>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- VIEW 2: COST & TELEMETRY -->
-    <section id="view-telemetry" class="dashboard-view" aria-label="Cost and telemetry" hidden>
+    <!-- VIEW 2: TELEMETRY -->
+    <section id="view-telemetry" class="dashboard-view" aria-label="Telemetry" hidden>
       <div class="metrics-grid">
         <div class="metric-card">
-          <div class="metric-label">Frames Kept</div>
-          <div class="metric-value" id="statKept" style="color:#34d399;">0</div>
-          <div class="metric-sub" id="statKeptSub">0 total seen</div>
+          <div class="metric-label">Active Model</div>
+          <div class="metric-value metric-sm" id="statModel">gemini/gemini-4-hydrogen</div>
+          <div class="metric-sub" id="statModelParams">temp 0.2 | max 256</div>
         </div>
-
         <div class="metric-card">
-          <div class="metric-label">Frames Dropped</div>
-          <div class="metric-value" id="statDropped" style="color:#f87171;">0</div>
-          <div class="metric-sub" id="statRetention">0.0% retention · 100.0% saved</div>
-        </div>
-
-        <div class="metric-card">
-          <div class="metric-label">Token Consumption</div>
+          <div class="metric-label">API Tokens</div>
           <div class="metric-value" id="statTokens">0</div>
-          <div class="metric-sub" id="statTokensRate">0 tok/hr</div>
+          <div class="metric-sub" id="statTokensRate">0 tok/hr | in 0 / out 0</div>
         </div>
-
         <div class="metric-card">
           <div class="metric-label">Estimated Cost</div>
           <div class="metric-value" id="statCostUsd">$0.0000</div>
-          <div class="metric-sub" id="statCostInr">₹0.00 INR</div>
+          <div class="metric-sub" id="statCostInr">Rs 0.00</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Rate Limits &amp; Errors</div>
+          <div class="metric-value" id="statErrors">0 err</div>
+          <div class="metric-sub" id="statHealthSub">0 429s | 0 retries | CB OK</div>
         </div>
 
         <div class="metric-card">
           <div class="metric-label">Latency (p95)</div>
-          <div class="metric-value" id="statLatency">—</div>
-          <div class="metric-sub" id="statLatencySub">p50: — | p95: —</div>
+          <div class="metric-value" id="statLatency">-</div>
+          <div class="metric-sub" id="statLatencySub">p50: - | p95: -</div>
         </div>
-
+        <div class="metric-card">
+          <div class="metric-label">Frames Kept</div>
+          <div class="metric-value metric-ok" id="statKept">0</div>
+          <div class="metric-sub" id="statKeptSub">0 seen</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Frames Dropped</div>
+          <div class="metric-value metric-err" id="statDropped">0</div>
+          <div class="metric-sub" id="statRetention">0.0% kept | 100.0% saved</div>
+        </div>
         <div class="metric-card">
           <div class="metric-label">Queue Depth</div>
           <div class="metric-value" id="statQueue">0/10</div>
@@ -387,62 +311,56 @@
         </div>
 
         <div class="metric-card">
-          <div class="metric-label">Active Source</div>
-          <div class="metric-value" id="statSource" style="font-size:15px;margin-top:4px;">IDLE</div>
+          <div class="metric-label">Source</div>
+          <div class="metric-value metric-sm" id="statSource">IDLE</div>
           <div class="metric-sub" id="statReconnects">0 reconnects</div>
         </div>
-
         <div class="metric-card">
-          <div class="metric-label">Context Memory</div>
-          <div class="metric-value" id="statMemory" style="font-size:15px;margin-top:4px;">BOUNDED</div>
+          <div class="metric-label">Memory</div>
+          <div class="metric-value metric-sm" id="statMemory">BOUNDED</div>
           <div class="metric-sub" id="statCompaction">0 compactions</div>
         </div>
-
         <div class="metric-card">
           <div class="metric-label">Audio Gate</div>
           <div class="metric-value" id="statAudioRetention">0.0%</div>
           <div class="metric-sub" id="statAudioSub">0 escalations</div>
         </div>
-
         <div class="metric-card">
-          <div class="metric-label">Pipeline Health</div>
-          <div class="metric-value" id="statErrors">0 err</div>
-          <div class="metric-sub" id="statHealthSub">0 429s · 0 retries</div>
+          <div class="metric-label">Rate Limit Config</div>
+          <div class="metric-value metric-sm" id="statRateQuota">12 / 60s</div>
+          <div class="metric-sub" id="statConcurrency">3 workers</div>
         </div>
       </div>
 
       <div class="telemetry-charts-grid">
-        <div class="card chart-card">
+        <div class="card chart-card telemetry-chart-card">
           <div class="chart-header">
-            <div class="chart-title">Cumulative Token Burn Rate</div>
+            <div class="chart-title">Token Burn</div>
             <div class="chart-legend"><span id="burnSummary" class="filmstrip-sub">0 tokens</span></div>
           </div>
-          <div class="chart-canvas-wrap">
-            <canvas id="burnChart" aria-label="Cumulative token burn chart"></canvas>
+          <div class="chart-canvas-wrap telemetry-canvas-wrap">
+            <canvas id="burnChart" aria-label="Token burn chart"></canvas>
           </div>
         </div>
 
-        <div class="card chart-card">
+        <div class="card chart-card telemetry-chart-card">
           <div class="chart-header">
-            <div class="chart-title">Queue Depth &amp; Provider Latency</div>
+            <div class="chart-title">Queue &amp; Latency</div>
             <div class="chart-legend"><span id="healthSummary" class="filmstrip-sub">0 samples</span></div>
           </div>
-          <div class="chart-canvas-wrap">
-            <canvas id="healthChart" aria-label="Queue depth and latency chart"></canvas>
+          <div class="chart-canvas-wrap telemetry-canvas-wrap">
+            <canvas id="healthChart" aria-label="Queue and latency chart"></canvas>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- VIEW 3: RUN HISTORY -->
+    <!-- VIEW 3: RUNS -->
     <section id="view-runs" class="dashboard-view" aria-label="Run history" hidden>
       <div class="card runs-card">
         <div class="runs-header">
-          <div>
-            <h2>Server Run History</h2>
-            <p class="runs-sub">Manifests and CSV logs stored in <code>logs/</code></p>
-          </div>
-          <button id="btnRefreshRuns" class="btn btn-secondary btn-sm" type="button">Refresh Runs</button>
+          <h2>Run History</h2>
+          <button id="btnRefreshRuns" class="btn btn-secondary btn-sm" type="button">Refresh</button>
         </div>
         <div class="runs-table-wrap">
           <table class="runs-table">
@@ -453,94 +371,187 @@
                 <th>Mode</th>
                 <th>Retention</th>
                 <th>Tokens</th>
-                <th>p95 Latency</th>
+                <th>p95</th>
                 <th>Errors</th>
-                <th>Export</th>
+                <th>CSV</th>
               </tr>
             </thead>
             <tbody id="runsTableBody">
-              <tr><td colspan="8" class="runs-empty">Loading server runs...</td></tr>
+              <tr><td colspan="8" class="runs-empty">Loading runs...</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- VIEW 4: MODELS & CONFIG -->
-    <section id="view-config" class="dashboard-view" aria-label="Models and configuration" hidden>
+    <!-- VIEW 4: CONFIG -->
+    <section id="view-config" class="dashboard-view" aria-label="Configuration" hidden>
       <div class="card config-card">
-        <h2>Pipeline Configuration</h2>
-        <p class="runs-sub">Settings apply when starting a new stream.</p>
-        <div id="settingsDrawer" class="settings-drawer open">
-          <div class="settings-bar">
-            <div class="setting-group slider-group">
-              <label for="tau">Gating Threshold (τ):</label>
-              <input id="tau" type="range" min="0.70" max="0.99" step="0.01" value="0.92">
-              <span id="tauVal" style="font-family:var(--font-mono);font-weight:700;color:var(--primary);">0.92</span>
-            </div>
-
-            <div class="setting-group">
-              <label for="provider">Provider:</label>
-              <select id="provider">
-                <option value="mock" selected>Local Computer Vision (Zero Cost)</option>
-                <option value="gemini">Gemini 2.5 Flash (AI Descriptions)</option>
-                <option value="ollama">Ollama (Local qwen2.5vl / moondream)</option>
-                <option value="vllm">vLLM (Local OpenAI-Compatible VLM)</option>
-              </select>
-            </div>
-
-            <div class="setting-group" id="geminiKeyGroup" style="display:none;">
-              <label for="geminiKey">API Key:</label>
-              <div class="key-input-wrap">
-                <input type="password" id="geminiKey" class="api-key-input" placeholder="Paste Gemini API Key...">
-                <button id="btnToggleKey" class="clear-input-btn" type="button" aria-label="Show or hide API key" title="Toggle visibility">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                </button>
-              </div>
-            </div>
-
-            <label class="toggle-label" for="audioCapture">
-              <input id="audioCapture" type="checkbox" checked>
-              <span>Audio Capture</span>
-            </label>
-
-            <label class="toggle-label" for="adaptive">
-              <input id="adaptive" type="checkbox" checked>
-              <span title="Dynamically updates threshold based on rolling scene variance">Adaptive Gating</span>
-            </label>
-
-            <label class="toggle-label" id="escLabel" for="esc">
-              <input id="esc" type="checkbox" checked>
-              <span>Audio Escalation</span>
-            </label>
-
-            <label class="toggle-label" for="gate">
-              <input id="gate" type="checkbox" checked>
-              <span>Vision Gating</span>
-            </label>
-
-            <label class="toggle-label" for="bounded">
-              <input id="bounded" type="checkbox" checked>
-              <span>Bounded Memory</span>
-            </label>
-
-            <label class="toggle-label" for="emitThumbnails">
-              <input id="emitThumbnails" type="checkbox" checked>
-              <span>Keyframe Thumbnails</span>
-            </label>
-
-            <div class="setting-group">
-              <label for="runIdInput">Run ID:</label>
-              <input id="runIdInput" type="text" class="run-id-input" placeholder="auto" spellcheck="false">
-            </div>
+        <div class="config-header">
+          <div class="config-title-group">
+            <h2>Configuration</h2>
+            <span id="settingsLockNote" class="settings-lock-note">Stop stream to edit</span>
           </div>
-          <p id="settingsLockNote" class="settings-lock-note">Stop the active stream to change pipeline settings.</p>
+          <span id="quotaPreview" class="quota-preview">12 req / 60s · 3 workers · temp 0.2</span>
+        </div>
+
+        <div id="settingsDrawer" class="settings-drawer open">
+          <div class="config-columns">
+            <section class="config-panel" aria-label="Provider and model">
+              <div class="panel-head">
+                <h3>Provider &amp; Model</h3>
+                <span class="panel-tag">Inference</span>
+              </div>
+
+              <div class="setting-row-2">
+                <div class="setting-group">
+                  <label for="provider">Provider</label>
+                  <select id="provider">
+                    <option value="gemini" selected>Gemini 4</option>
+                    <option value="ollama">Ollama (Local)</option>
+                    <option value="vllm">vLLM (OpenAI API)</option>
+                  </select>
+                </div>
+                <div class="setting-group">
+                  <label for="modelName">Model ID</label>
+                  <input id="modelName" type="text" list="modelSuggestions" value="gemini-4-hydrogen" placeholder="gemini-4-hydrogen" spellcheck="false">
+                  <datalist id="modelSuggestions">
+                    <option value="gemini-4-hydrogen"></option>
+                    <option value="gemini-4-carbon"></option>
+                    <option value="gemini-4-neon"></option>
+                    <option value="gemini-4-live"></option>
+                    <option value="qwen2.5vl:7b"></option>
+                    <option value="qwen2.5-vl-7b-instruct"></option>
+                    <option value="moondream:latest"></option>
+                  </datalist>
+                </div>
+              </div>
+
+              <div class="setting-group" id="geminiKeyGroup">
+                <label for="geminiKey">Gemini API Key</label>
+                <div class="key-input-wrap">
+                  <input type="password" id="geminiKey" class="api-key-input" placeholder="Required only for Gemini">
+                  <button id="btnToggleKey" class="clear-input-btn" type="button" aria-label="Show or hide key">Show</button>
+                </div>
+              </div>
+
+              <div class="setting-row-2">
+                <div class="setting-group">
+                  <label for="temperature">Temperature</label>
+                  <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.2">
+                </div>
+                <div class="setting-group">
+                  <label for="maxOutputTokens">Max Output Tokens</label>
+                  <input id="maxOutputTokens" type="number" min="16" max="4096" step="16" value="256">
+                </div>
+              </div>
+
+              <div class="setting-row-2">
+                <div class="setting-group">
+                  <label for="thinkingLevel">Thinking Level</label>
+                  <select id="thinkingLevel">
+                    <option value="minimal">minimal</option>
+                    <option value="low" selected>low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                    <option value="xhigh">xhigh</option>
+                  </select>
+                </div>
+                <div class="setting-group">
+                  <label for="mediaResolution">Media Resolution</label>
+                  <select id="mediaResolution">
+                    <option value="media_resolution_low">low</option>
+                    <option value="media_resolution_medium" selected>medium</option>
+                    <option value="media_resolution_high">high</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            <section class="config-panel" aria-label="Rate limits and execution">
+              <div class="panel-head">
+                <h3>Rate Limits &amp; Run</h3>
+                <span class="panel-tag">Dispatch</span>
+              </div>
+
+              <div class="setting-row-2">
+                <div class="setting-group">
+                  <label for="rateLimitCalls">Calls / Window</label>
+                  <input id="rateLimitCalls" type="number" min="1" max="1000" value="12">
+                </div>
+                <div class="setting-group">
+                  <label for="rateLimitWindow">Window (s)</label>
+                  <input id="rateLimitWindow" type="number" min="1" max="3600" value="60">
+                </div>
+              </div>
+
+              <div class="setting-row-2">
+                <div class="setting-group">
+                  <label for="maxConcurrency">Workers</label>
+                  <input id="maxConcurrency" type="number" min="1" max="16" value="3">
+                </div>
+                <div class="setting-group">
+                  <label for="runIdInput">Run ID</label>
+                  <input id="runIdInput" type="text" class="run-id-input" placeholder="auto" spellcheck="false">
+                </div>
+              </div>
+
+              <div class="config-summary-box">
+                <div class="summary-row"><span>Retry policy</span><span>4 attempts, jittered backoff</span></div>
+                <div class="summary-row"><span>Circuit breaker</span><span>Opens after 5 failures (30s)</span></div>
+                <div class="summary-row"><span>Bounded queue</span><span>10 chunks max</span></div>
+              </div>
+            </section>
+
+            <section class="config-panel" aria-label="Gating and memory">
+              <div class="panel-head">
+                <h3>Gating &amp; Memory</h3>
+                <span class="panel-tag">Filter</span>
+              </div>
+
+              <div class="setting-group slider-group">
+                <div class="slider-label-row">
+                  <label for="tau">SSIM Threshold (tau)</label>
+                  <span id="tauVal" class="tau-pill">0.92</span>
+                </div>
+                <input id="tau" type="range" min="0.70" max="0.99" step="0.01" value="0.92">
+                <div class="slider-ticks"><span>0.70 strict</span><span>0.99 sensitive</span></div>
+              </div>
+
+              <div class="toggle-grid">
+                <label class="toggle-label toggle-card" for="gate">
+                  <input id="gate" type="checkbox" checked>
+                  <span>Vision Gate</span>
+                </label>
+                <label class="toggle-label toggle-card" for="adaptive">
+                  <input id="adaptive" type="checkbox" checked>
+                  <span>Adaptive Tau</span>
+                </label>
+                <label class="toggle-label toggle-card" for="audioCapture">
+                  <input id="audioCapture" type="checkbox" checked>
+                  <span>Audio Capture</span>
+                </label>
+                <label class="toggle-label toggle-card" id="escLabel" for="esc">
+                  <input id="esc" type="checkbox" checked>
+                  <span>Escalation</span>
+                </label>
+                <label class="toggle-label toggle-card" for="bounded">
+                  <input id="bounded" type="checkbox" checked>
+                  <span>Bounded Memory</span>
+                </label>
+                <label class="toggle-label toggle-card" for="emitThumbnails">
+                  <input id="emitThumbnails" type="checkbox" checked>
+                  <span>Thumbnails</span>
+                </label>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
     </section>
   </main>
 </div>
 
-<script src="/static/app.js" defer></script>
+<script src="/static/app.js?v=5" defer></script>
 </body>
 </html>

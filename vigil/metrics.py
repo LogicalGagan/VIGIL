@@ -37,8 +37,9 @@ class RateLimiter:
 
     async def acquire(self) -> float:
         waited = 0.0
-        async with self._lock:
-            while True:
+        while True:
+            sleep_for = 0.0
+            async with self._lock:
                 now = time.monotonic()
                 while self._calls and now - self._calls[0] > self.window_s:
                     self._calls.popleft()
@@ -46,8 +47,8 @@ class RateLimiter:
                     self._calls.append(now)
                     return waited
                 sleep_for = self.window_s - (now - self._calls[0]) + 0.01
-                waited += sleep_for
-                await asyncio.sleep(sleep_for)
+            waited += sleep_for
+            await asyncio.sleep(sleep_for)
 
 
 @dataclass
@@ -60,6 +61,7 @@ class RunMetrics:
     errors: int = 0
     rate_limit_faults: int = 0
     retries: int = 0
+    compactions: int = 0
     latencies: deque = field(default_factory=lambda: deque(maxlen=3600))
     max_queue_depth: int = 0
     tokens_by_hour: dict = field(default_factory=dict)
@@ -85,6 +87,7 @@ class RunMetrics:
 
     def record_compaction(self, tokens_in: int, tokens_out: int,
                           stream_t: float = 0.0) -> None:
+        self.compactions += 1
         self.tokens_in += tokens_in
         self.tokens_out += tokens_out
         hour = int(stream_t // 3600)
@@ -117,6 +120,7 @@ class RunMetrics:
             "errors": self.errors,
             "rate_limit_faults": self.rate_limit_faults,
             "retries": self.retries,
+            "compactions": self.compactions,
             "elapsed_s": round(self.elapsed_s, 1),
         }
 

@@ -626,7 +626,7 @@ def test_pipeline_retries_and_records_provider_errors():
 
     tmp = tempfile.mkdtemp(prefix="vigil-err-")
     try:
-        cfg = Config()
+        cfg = Config(provider="mock")
         cfg.max_retries = 2
         cfg.rate_limit_calls = 100
         cfg.log_dir = tmp

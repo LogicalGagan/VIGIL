@@ -19,7 +19,7 @@ class GeminiAdapter(BaseModelAdapter):
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model_id: str = "gemini-2.5-flash",
+        model_id: str = "gemini-4-hydrogen",
         timeout_s: float = 60.0,
     ):
         super().__init__(model_id=model_id)

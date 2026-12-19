@@ -10,9 +10,22 @@ registry:
   # ----------------------------------------------------------------------------
   # TIER 1: Cloud Foundation Models (High Accuracy, Sub-Second Latency)
   # ----------------------------------------------------------------------------
+  gemini_4_hydrogen:
+    tier: "cloud_foundation"
+    display_name: "Google Gemini 4 Hydrogen"
+    provider: "google"
+    modality: ["image", "video", "audio", "text"]
+    context_window: 1048576
+    target_hardware: "Cloud Managed (Google TPU)"
+    typical_latency_ms: 650
+    cost_per_million_tokens_usd: 0.10
+    adapter_class: "GeminiAdapter"
+    active_in_pipeline: true
+    fallback_tier: "edge_embedded"
+
   gemini_2_5_flash:
     tier: "cloud_foundation"
-    display_name: "Google Gemini 2.5 Flash"
+    display_name: "Google Gemini 2.5 Flash (Legacy)"
     provider: "google"
     modality: ["image", "video", "audio", "text"]
     context_window: 1048576
@@ -20,7 +33,7 @@ registry:
     typical_latency_ms: 780
     cost_per_million_tokens_usd: 0.075
     adapter_class: "GeminiAdapter"
-    active_in_pipeline: true
+    active_in_pipeline: false
     fallback_tier: "edge_embedded"
 
   # ----------------------------------------------------------------------------

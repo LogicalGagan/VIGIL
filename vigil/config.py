@@ -77,11 +77,17 @@ class Config:
     )
 
     # ---- provider ------------------------------------------------------
-    provider: str = "mock"            # mock | ollama | gemini | vllm
-    gemini_model: str = "gemini-2.5-flash"
+    provider: str = "gemini"          # gemini | ollama | vllm
+    temperature: float = 0.2
+    max_output_tokens: int = 256
+    gemini_model: str = "gemini-4-hydrogen"
     gemini_api_key: str = ""
+    gemini_thinking_level: str = "low"           # minimal | low | medium | high | xhigh
+    gemini_media_resolution: str = "media_resolution_medium"
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5vl:7b"
+    ollama_keep_alive: str = "10m"
+    ollama_num_ctx: int = 4096
     vllm_endpoint: str = "http://localhost:8000/v1"
     vllm_model: str = "qwen2.5-vl-7b-instruct"
     vllm_api_key: str = "EMPTY"
@@ -97,10 +103,16 @@ class Config:
     def from_env(cls) -> "Config":
         c = cls()
         c.provider = _env("VIGIL_PROVIDER", c.provider)
+        c.temperature = _env("VIGIL_TEMPERATURE", c.temperature, float)
+        c.max_output_tokens = _env("VIGIL_MAX_OUTPUT_TOKENS", c.max_output_tokens, int)
         c.gemini_api_key = _env("GEMINI_API_KEY", c.gemini_api_key)
         c.gemini_model = _env("GEMINI_MODEL", c.gemini_model)
+        c.gemini_thinking_level = _env("GEMINI_THINKING_LEVEL", c.gemini_thinking_level)
+        c.gemini_media_resolution = _env("GEMINI_MEDIA_RESOLUTION", c.gemini_media_resolution)
         c.ollama_host = _env("OLLAMA_HOST", c.ollama_host)
         c.ollama_model = _env("OLLAMA_MODEL", c.ollama_model)
+        c.ollama_keep_alive = _env("OLLAMA_KEEP_ALIVE", c.ollama_keep_alive)
+        c.ollama_num_ctx = _env("OLLAMA_NUM_CTX", c.ollama_num_ctx, int)
         c.vllm_endpoint = _env("VIGIL_VLLM_ENDPOINT", c.vllm_endpoint)
         c.vllm_model = _env("VIGIL_VLLM_MODEL", c.vllm_model)
         c.vllm_api_key = _env("VIGIL_VLLM_API_KEY", c.vllm_api_key)

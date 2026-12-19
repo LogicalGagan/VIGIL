@@ -20,12 +20,14 @@ from __future__ import annotations
 import logging
 import os
 import queue
+import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import cv2
 import numpy as np
@@ -172,15 +174,159 @@ def find_ffmpeg() -> str | None:
         return None
 
 
+def _ensure_ssl_certs() -> None:
+    """Point OpenCV/FFmpeg TLS verification at a valid CA bundle on Linux/WSL."""
+    if os.environ.get("SSL_CERT_FILE") and os.path.exists(os.environ["SSL_CERT_FILE"]):
+        return
+    for candidate in (
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+    ):
+        if os.path.exists(candidate):
+            os.environ["SSL_CERT_FILE"] = candidate
+            os.environ.setdefault("REQUESTS_CA_BUNDLE", candidate)
+            return
+    try:
+        import certifi
+        ca = certifi.where()
+        if ca and os.path.exists(ca):
+            os.environ["SSL_CERT_FILE"] = ca
+            os.environ.setdefault("REQUESTS_CA_BUNDLE", ca)
+    except Exception:
+        pass
+
+
+def _probe_stream_geometry(url: str, ffmpeg_bin: str) -> tuple[int, int, float] | None:
+    """Return (width, height, fps) via ffprobe or ffmpeg banner."""
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        try:
+            out = subprocess.check_output(
+                [
+                    ffprobe, "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height,r_frame_rate",
+                    "-of", "csv=p=0:s=,", url,
+                ],
+                stderr=subprocess.DEVNULL, text=True, timeout=15,
+            ).strip()
+            parts = out.split(",")
+            if len(parts) >= 2:
+                w, h = int(parts[0]), int(parts[1])
+                fps = 25.0
+                if len(parts) >= 3 and "/" in parts[2]:
+                    num, den = parts[2].split("/", 1)
+                    if float(den) > 0:
+                        fps = float(num) / float(den)
+                elif len(parts) >= 3 and parts[2]:
+                    fps = float(parts[2])
+                if w > 0 and h > 0:
+                    return w, h, fps
+        except Exception:
+            pass
+    try:
+        res = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-i", url],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            text=True, timeout=15,
+        )
+        m = re.search(r"Video:.*?,\s*(\d{2,5})x(\d{2,5})", res.stderr or "")
+        if m:
+            w, h = int(m.group(1)), int(m.group(2))
+            fps_m = re.search(r"(\d+(?:\.\d+)?)\s*fps", res.stderr or "")
+            fps = float(fps_m.group(1)) if fps_m else 25.0
+            if w > 0 and h > 0:
+                return w, h, fps
+    except Exception:
+        pass
+    return None
+
+
+class _FFmpegVideoCapture:
+    """Subprocess FFmpeg raw-frame capture fallback when OpenCV fails on HTTPS/HLS."""
+
+    def __init__(self, url: str, ffmpeg_bin: str, target_height: int = 480):
+        _ensure_ssl_certs()
+        geom = _probe_stream_geometry(url, ffmpeg_bin)
+        if geom:
+            src_w, src_h, self._fps = geom
+            if src_h > target_height > 0:
+                self._height = target_height
+                self._width = max(2, int(round(src_w * (target_height / src_h) / 2)) * 2)
+                vf = f"scale={self._width}:{self._height}"
+            else:
+                self._width, self._height = src_w, src_h
+                vf = None
+        else:
+            self._height = target_height if target_height > 0 else 480
+            self._width = max(2, int(round(self._height * 16 / 9 / 2)) * 2)
+            self._fps = 25.0
+            vf = f"scale={self._width}:{self._height}:force_original_aspect_ratio=decrease,pad={self._width}:{self._height}:(ow-iw)/2:(oh-ih)/2"
+
+        cmd = [ffmpeg_bin, "-nostdin", "-loglevel", "error", "-i", url, "-an"]
+        if vf:
+            cmd += ["-vf", vf]
+        cmd += ["-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+
+        self._frame_bytes = self._width * self._height * 3
+        self._proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            bufsize=self._frame_bytes * 2,
+        )
+
+    def isOpened(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def get(self, prop_id: int) -> float:
+        if prop_id == cv2.CAP_PROP_FPS:
+            return self._fps
+        if prop_id == cv2.CAP_PROP_FRAME_WIDTH:
+            return float(self._width)
+        if prop_id == cv2.CAP_PROP_FRAME_HEIGHT:
+            return float(self._height)
+        return 0.0
+
+    def read(self) -> tuple[bool, Optional[np.ndarray]]:
+        if not self._proc or not self._proc.stdout:
+            return False, None
+        buf = bytearray()
+        while len(buf) < self._frame_bytes:
+            chunk = self._proc.stdout.read(self._frame_bytes - len(buf))
+            if not chunk:
+                return False, None
+            buf.extend(chunk)
+        frame = np.frombuffer(buf, dtype=np.uint8).reshape((self._height, self._width, 3)).copy()
+        return True, frame
+
+    def release(self) -> None:
+        if self._proc and self._proc.poll() is None:
+            try:
+                self._proc.terminate()
+                self._proc.wait(timeout=2)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+
+
 class StreamSource:
     """Threaded capture with automatic re-resolution of expired manifests."""
 
-    def __init__(self, url: str, cfg, with_audio: bool = True):
+    def __init__(self, url: str, cfg, with_audio: bool = True,
+                 on_error: Optional[Callable[[str], None]] = None):
         self.url = url
         self.cfg = cfg
+        self._on_error = on_error
+        self.is_webcam = url.isdigit()
+        self.is_file = os.path.exists(url)
         self._ffmpeg_bin = find_ffmpeg()
-        self.with_audio = with_audio and self._ffmpeg_bin is not None
-        if with_audio and not self.with_audio:
+        self.with_audio = (
+            with_audio
+            and not self.is_webcam
+            and self._ffmpeg_bin is not None
+        )
+        if with_audio and not self.is_webcam and not self.with_audio:
             log.warning("ffmpeg not found on PATH; running video-only")
 
         self.video_q: "queue.Queue[VideoItem]" = queue.Queue(maxsize=120)
@@ -191,7 +337,8 @@ class StreamSource:
         self._threads: list[threading.Thread] = []
         self._ff: Optional[subprocess.Popen] = None
         self._resolved: Optional[str] = None
-        self.is_file = os.path.exists(url)
+        self._resolve_lock = threading.Lock()
+        self.error_message: Optional[str] = None
 
         self.frames_captured = 0
         self.reconnects = 0
@@ -199,8 +346,16 @@ class StreamSource:
         self.ended = threading.Event()   # set when a finite file runs out
         self.latest_frame: Optional[np.ndarray] = None
 
+    def _re_resolve(self) -> str:
+        """Thread-safe stream URL re-resolution for expired live manifests."""
+        with self._resolve_lock:
+            resolved = resolve_url(self.url, self.cfg.target_height)
+            self._resolved = resolved
+            self.reconnects += 1
+            return resolved
     # -- lifecycle --------------------------------------------------------
     def start(self) -> None:
+        _ensure_ssl_certs()
         self._t0 = time.monotonic()
         self._resolved = resolve_url(self.url, self.cfg.target_height)
         log.info("resolved source (%s)", "file" if self.is_file else "stream")
@@ -240,8 +395,44 @@ class StreamSource:
         return wall
 
     # -- video ------------------------------------------------------------
-    def _open_capture(self) -> cv2.VideoCapture:
-        target = int(self._resolved) if self._resolved.isdigit() else self._resolved
+    def _open_capture(self):
+        _ensure_ssl_certs()
+        target = self._resolved or self.url
+        if target.isdigit():
+            idx = int(target)
+            if sys.platform.startswith("linux"):
+                cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
+                if not cap.isOpened():
+                    cap.release()
+                    cap = cv2.VideoCapture(idx)
+                if not cap.isOpened():
+                    dev = f"/dev/video{idx}"
+                    if not os.path.exists(dev):
+                        raise SourceError(
+                            f"Webcam device {dev} not found. Attach a camera (on WSL2, use usbipd) or use a video/stream URL."
+                        )
+                    raise SourceError(f"OpenCV could not open webcam index {idx}")
+                return cap
+            cap = cv2.VideoCapture(idx)
+            if not cap.isOpened():
+                raise SourceError(f"OpenCV could not open webcam index {idx}")
+            return cap
+
+        low = target.lower()
+        is_network = low.startswith(("http://", "https://", "rtsp://", "rtsps://"))
+        if is_network:
+            cap = cv2.VideoCapture(target, cv2.CAP_FFMPEG)
+            if cap.isOpened():
+                return cap
+            cap.release()
+            if self._ffmpeg_bin:
+                log.info("OpenCV could not open stream; falling back to ffmpeg pipe")
+                ffcap = _FFmpegVideoCapture(target, self._ffmpeg_bin, self.cfg.target_height)
+                if ffcap.isOpened():
+                    return ffcap
+                ffcap.release()
+            raise SourceError("Could not open live video stream (OpenCV and ffmpeg failed)")
+
         cap = cv2.VideoCapture(target)
         if not cap.isOpened():
             raise SourceError("OpenCV could not open the resolved source")
@@ -304,10 +495,8 @@ class StreamSource:
                     except Exception:
                         pass
                     try:
-                        self._resolved = resolve_url(self.url,
-                                                     self.cfg.target_height)
+                        self._re_resolve()
                         cap = self._open_capture()
-                        self.reconnects += 1
                         consecutive_fail = 0
                         log.info("reconnected (total %d)", self.reconnects)
                     except Exception as e:
@@ -355,8 +544,17 @@ class StreamSource:
                     # Consumer is behind. Dropping here is the capture-side
                     # face of backpressure; it is counted, never silent.
                     log.debug("video queue full; frame dropped at capture")
-        except Exception:
+        except SourceError as exc:
+            log.error("video capture error: %s", exc)
+            self.error_message = str(exc)
+            if self._on_error:
+                self._on_error(self.error_message)
+            self.ended.set()
+        except Exception as exc:
             log.exception("video loop crashed")
+            self.error_message = str(exc)
+            if self._on_error:
+                self._on_error(self.error_message)
             self.ended.set()
         finally:
             if cap is not None:
@@ -438,6 +636,11 @@ class StreamSource:
                 backoff = min(self.cfg.reconnect_backoff_s * audio_attempts, 15.0)
                 log.warning("audio stream ended; restarting ffmpeg in %.1fs (attempt %d)",
                             backoff, audio_attempts)
-                self._stop.wait(timeout=backoff)
+                if self._stop.wait(timeout=backoff):
+                    return
+                try:
+                    self._re_resolve()
+                except Exception as e:
+                    log.warning("audio manifest re-resolution failed: %s", e)
         except Exception:
             log.exception("audio loop crashed")

@@ -377,7 +377,7 @@ def test_circuit_breaker_opens_and_caps_metrics():
             return None
 
     async def run():
-        cfg = Config()
+        cfg = Config(provider="mock")
         cfg.max_retries = 1
         cfg.circuit_breaker_threshold = 2
         cfg.circuit_breaker_cooldown_s = 60.0

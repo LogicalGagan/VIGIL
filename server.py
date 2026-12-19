@@ -156,12 +156,28 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def _no_cache_ui(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 class StartRequest(BaseModel):
     url: str
     tau: float | None = None
     adaptive: bool | None = None
     escalation: bool | None = None
     provider: str | None = None
+    model: str | None = None
+    temperature: float | None = None
+    max_output_tokens: int | None = None
+    thinking_level: str | None = None
+    media_resolution: str | None = None
+    rate_limit_calls: int | None = None
+    rate_limit_window_s: float | None = None
+    max_concurrency: int | None = None
     bounded: bool | None = None
     audio: bool = True
     gate: bool | None = None
@@ -277,15 +293,28 @@ async def prometheus_metrics() -> Any:
     s = hub.pipeline.status() if hub.pipeline else {}
     g = s.get("gate", {})
     m = s.get("metrics", {})
+    mem = s.get("memory", {})
     lines = [
         f"vigil_pipeline_running {1 if s.get('running') else 0}",
         f"vigil_frames_seen_total {g.get('frames_seen', 0)}",
         f"vigil_frames_kept_total {g.get('frames_kept', 0)}",
         f"vigil_frames_dropped_total {g.get('frames_dropped', 0)}",
+        f"vigil_audio_frames_seen_total {g.get('audio_frames_seen', 0)}",
+        f"vigil_audio_frames_kept_total {g.get('audio_frames_kept', 0)}",
+        f"vigil_escalations_total {g.get('escalations', 0)}",
+        f"vigil_tokens_in_total {m.get('tokens_in', 0)}",
+        f"vigil_tokens_out_total {m.get('tokens_out', 0)}",
         f"vigil_tokens_total {m.get('tokens_total', 0)}",
+        f"vigil_errors_total {m.get('errors', 0)}",
+        f"vigil_rate_limit_faults_total {m.get('rate_limit_faults', 0)}",
+        f"vigil_retries_total {m.get('retries', 0)}",
+        f"vigil_compactions_total {mem.get('compactions', m.get('compactions', 0))}",
+        f"vigil_latency_p50_seconds {m.get('p50_latency_s', 0)}",
+        f"vigil_latency_p95_seconds {m.get('p95_latency_s', 0)}",
         f"vigil_queue_depth {s.get('queue_depth', 0)}",
         f"vigil_reconnects_total {s.get('reconnects', 0)}",
         f"vigil_ws_clients {len(hub.clients)}",
+        f"vigil_feed_clients {hub._feed_clients}",
     ]
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
@@ -309,6 +338,28 @@ async def start(req: StartRequest) -> Any:
             cfg.escalation_enabled = bool(req.escalation)
         if req.provider:
             cfg.provider = req.provider
+        if req.model:
+            m = req.model.strip()
+            if cfg.provider == "gemini":
+                cfg.gemini_model = m
+            elif cfg.provider == "ollama":
+                cfg.ollama_model = m
+            elif cfg.provider == "vllm":
+                cfg.vllm_model = m
+        if req.temperature is not None:
+            cfg.temperature = max(0.0, min(2.0, float(req.temperature)))
+        if req.max_output_tokens is not None:
+            cfg.max_output_tokens = max(16, min(4096, int(req.max_output_tokens)))
+        if req.thinking_level:
+            cfg.gemini_thinking_level = req.thinking_level.strip()
+        if req.media_resolution:
+            cfg.gemini_media_resolution = req.media_resolution.strip()
+        if req.rate_limit_calls is not None:
+            cfg.rate_limit_calls = max(1, int(req.rate_limit_calls))
+        if req.rate_limit_window_s is not None:
+            cfg.rate_limit_window_s = max(1.0, float(req.rate_limit_window_s))
+        if req.max_concurrency is not None:
+            cfg.max_concurrency = max(1, min(16, int(req.max_concurrency)))
         if req.bounded is not None:
             cfg.memory_bounded = bool(req.bounded)
         if req.gate is not None:
@@ -348,6 +399,8 @@ async def video_feed() -> Any:
         hub._feed_clients += 1
         try:
             while True:
+                if not hub.pipeline or not hub.pipeline._running:
+                    break
                 jpeg = hub.get_encoded_frame()
                 if jpeg is not None:
                     yield (
@@ -356,13 +409,14 @@ async def video_feed() -> Any:
                     )
                     await asyncio.sleep(0.06)
                 else:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(0.15)
         finally:
             hub._feed_clients = max(0, hub._feed_clients - 1)
 
     return StreamingResponse(
         frame_generator(),
         media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -424,8 +478,9 @@ async def get_pricing() -> Any:
         except Exception:
             pass
     return {
+        "gemini-4-hydrogen": {"input_per_million": 0.10, "output_per_million": 0.40},
         "gemini-2.5-flash": {"input_per_million": 0.075, "output_per_million": 0.30},
-        "default": {"input_per_million": 0.075, "output_per_million": 0.30},
+        "default": {"input_per_million": 0.10, "output_per_million": 0.40},
         "usd_to_inr": 86.0,
     }
 
